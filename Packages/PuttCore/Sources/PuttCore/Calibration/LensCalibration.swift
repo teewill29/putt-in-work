@@ -55,6 +55,14 @@ public struct LensCalibration: Equatable, Codable, Sendable {
     public var viewsPx: [[Double]]
     /// Views dropped as outliers before the final fit.
     public var droppedViews: Int
+    /// OpenCV's standard deviation of fx (standard model). Informational only: it does NOT
+    /// catch a focal length left undetermined by untilted views; the collector's tilt
+    /// requirement does.
+    public var focalStdPx: Double?
+
+    /// Fewer views than this is never trusted, whatever the fit error. (The collector asks for
+    /// 15; up to 20 % may be dropped as outliers.)
+    public static let minViews = 12
 
     public init(intrinsics: LensIntrinsics, rmsPx: Double, perViewRmsPx: [Double], board: CheckerboardSpec,
                 coverage: Double, cameraName: String, cameraID: String, createdAt: Date, viewsPx: [[Double]],
@@ -73,6 +81,10 @@ public struct LensCalibration: Equatable, Codable, Sendable {
     }
 
     public var quality: CalibrationQuality { CalibrationQuality(rmsPx: rmsPx) }
+
+    /// Good enough to measure with. A calibration saved before the view, coverage and tilt
+    /// requirements existed (e.g. 5 views) fails this and must be redone.
+    public var isUsable: Bool { quality.usable && viewCount >= LensCalibration.minViews }
     public var viewCount: Int { viewsPx.count }
 
     /// A calibration only applies to the camera and resolution it was made with.

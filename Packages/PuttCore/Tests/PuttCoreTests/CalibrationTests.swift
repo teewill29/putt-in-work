@@ -141,6 +141,54 @@ final class CalibrationCollectorTests: XCTestCase {
         XCTAssertTrue(c.accept(edge))
     }
 
+    /// Board corners seen through a pinhole (f = 1000 px, center 960, 540) with the board tilted
+    /// by `ax` about its x axis and `ay` about its y axis, centered at (sx, sy) meters, `d` away.
+    func tilted(ax: Double, ay: Double, sx: Double = 0, sy: Double = 0, d: Double = 0.6) -> [Vec2] {
+        (0..<6).flatMap { j in (0..<9).map { i -> Vec2 in
+            let bx = (Double(i) - 4) * 0.025, by = (Double(j) - 2.5) * 0.025
+            let y1 = by * cos(ax), z1 = by * sin(ax)
+            let x2 = bx * cos(ay) + z1 * sin(ay), z2 = -bx * sin(ay) + z1 * cos(ay)
+            let X = x2 + sx, Y = y1 + sy, Z = z2 + d
+            return Vec2(1000 * X / Z + 960, 1000 * Y / Z + 540)
+        } }
+    }
+
+    func testTiltCue() {
+        let c = makeCollector()
+        let flat = c.tilt(tilted(ax: 0, ay: 0))
+        XCTAssertEqual(flat.leftRight, 0, accuracy: 1e-9)
+        XCTAssertEqual(flat.topBottom, 0, accuracy: 1e-9)
+        // Rotating about the board's y axis foreshortens left vs right; 30° at 0.6 m is well over the cue.
+        let yTilt = c.tilt(tilted(ax: 0, ay: 0.5))
+        XCTAssertGreaterThan(abs(yTilt.leftRight), 0.05)
+        XCTAssertLessThan(abs(yTilt.topBottom), 0.02)
+        let xTilt = c.tilt(tilted(ax: 0.5, ay: 0))
+        XCTAssertGreaterThan(abs(xTilt.topBottom), 0.05)
+        XCTAssertLessThan(abs(xTilt.leftRight), 0.02)
+        // Off-center flat boards are not "tilted".
+        let off = c.tilt(tilted(ax: 0, ay: 0, sx: 0.2, sy: 0.1))
+        XCTAssertLessThan(max(abs(off.leftRight), abs(off.topBottom)), 0.02)
+    }
+
+    /// Plenty of views and full coverage, all facing the camera: not ready (focal length unknown).
+    func testFlatViewsAreNotEnough() {
+        var c = makeCollector()
+        for gy in 0..<5 {
+            for gx in 0..<8 {
+                c.accept(corners(origin: Vec2(Double(gx) * (1920 - 241) / 7, Double(gy) * (1080 - 151) / 4)))
+            }
+        }
+        XCTAssertEqual(c.coverage, 1.0, accuracy: 1e-12)
+        XCTAssertEqual(c.status, .needTilt(leftRight: 0, topBottom: 0, need: 3))
+        XCTAssertFalse(c.isFull)
+        // Three tilts each way finish it. Tilted views are new even where the area is covered.
+        for k in 0..<3 {
+            XCTAssertTrue(c.accept(tilted(ax: 0, ay: k % 2 == 0 ? 0.5 : -0.5, sx: 0.05 * Double(k))))
+            XCTAssertTrue(c.accept(tilted(ax: k % 2 == 0 ? 0.5 : -0.5, ay: 0, sy: 0.04 * Double(k))))
+        }
+        XCTAssertEqual(c.status, .ready)
+    }
+
     func testCoverageAndStatus() {
         var c = makeCollector()
         XCTAssertEqual(c.status, .needViews(have: 0, need: 15))
@@ -154,6 +202,11 @@ final class CalibrationCollectorTests: XCTestCase {
         }
         XCTAssertEqual(c.views.count, n)
         XCTAssertEqual(c.coverage, 1.0, accuracy: 1e-12)
+        XCTAssertEqual(c.status, .needTilt(leftRight: 0, topBottom: 0, need: 3))
+        for k in 0..<3 {
+            c.accept(tilted(ax: 0, ay: k % 2 == 0 ? 0.5 : -0.5, sx: 0.05 * Double(k)))
+            c.accept(tilted(ax: k % 2 == 0 ? 0.5 : -0.5, ay: 0, sy: 0.04 * Double(k)))
+        }
         XCTAssertEqual(c.status, .ready)
         XCTAssertTrue(c.isFull)
         XCTAssertFalse(c.accept(corners(origin: Vec2(900, 500), step: 20)))  // full: no more views
@@ -203,6 +256,15 @@ final class LensCalibrationRecordTests: XCTestCase {
         XCTAssertTrue(back.applies(toCameraID: "ABC-123", width: 1920, height: 1080))
         XCTAssertFalse(back.applies(toCameraID: "ABC-123", width: 1920, height: 1440))
         XCTAssertFalse(back.applies(toCameraID: "XYZ", width: 1920, height: 1080))
+        XCTAssertFalse(back.isUsable)  // 2 views
+        var many = back
+        many.viewsPx = Array(repeating: [1, 2], count: 15)
+        XCTAssertTrue(many.isUsable)
+        many.rmsPx = 1.2
+        XCTAssertFalse(many.isUsable)
+        // Files written before focalStdPx existed still load.
+        let old = String(data: try cal.jsonData(), encoding: .utf8)!.replacingOccurrences(of: "\"focalStdPx\"", with: "\"unusedKey\"")
+        XCTAssertNoThrow(try LensCalibration.decode(Data(old.utf8)))
         XCTAssertTrue(String(data: try cal.jsonData(), encoding: .utf8)!.contains("\"createdAt\" : \"2027-01-15"))
     }
 

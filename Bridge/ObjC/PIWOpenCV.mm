@@ -41,6 +41,7 @@ static NSArray<NSNumber *> *PIWNumbers(const double *v, size_t n) {
         _distortion = PIWNumbers(r.D.data(), r.D.size());
         _rmsPx = r.rmsPx;
         _perViewRmsPx = PIWNumbers(r.perViewRmsPx.data(), r.perViewRmsPx.size());
+        _focalStdPx = r.focalStdPx;
     }
     return self;
 }

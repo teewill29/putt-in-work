@@ -24,6 +24,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) NSArray<NSNumber *> *distortion;
 @property (nonatomic, readonly) double rmsPx;
 @property (nonatomic, readonly) NSArray<NSNumber *> *perViewRmsPx;
+/// Standard deviation of fx in pixels; negative when not computed (fisheye model).
+@property (nonatomic, readonly) double focalStdPx;
 - (instancetype)init NS_UNAVAILABLE;
 @end
 

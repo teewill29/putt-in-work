@@ -129,9 +129,15 @@ LensCalibrationResult calibrateLens(const std::vector<std::vector<float>>& views
         if (model == LensModel::standard) {
             std::vector<std::vector<cv::Point3f>> objectPoints(imagePoints.size(), board);
             cv::Mat K = cv::Mat::eye(3, 3, CV_64F), D = cv::Mat::zeros(5, 1, CV_64F);
-            r.rmsPx = cv::calibrateCamera(objectPoints, imagePoints, size, K, D, rvecs, tvecs, 0,
+            cv::Mat stdIntrinsics, stdExtrinsics, perViewErrors;
+            r.rmsPx = cv::calibrateCamera(objectPoints, imagePoints, size, K, D, rvecs, tvecs, stdIntrinsics,
+                                          stdExtrinsics, perViewErrors, 0,
                                           cv::TermCriteria(cv::TermCriteria::COUNT + cv::TermCriteria::EPS, 200, 1e-12));
             for (int i = 0; i < 9; ++i) r.K[i] = K.at<double>(i / 3, i % 3);
+            // Standard deviation of fx: how well the views pin the focal length down. Views that
+            // all face the camera squarely leave it nearly free (focal length trades off against
+            // distance), whatever the fit error says.
+            if (stdIntrinsics.total() >= 1) r.focalStdPx = stdIntrinsics.at<double>(0);
             for (int i = 0; i < 5; ++i) r.D.push_back(D.at<double>(i));
             for (size_t v = 0; v < imagePoints.size(); ++v) {
                 std::vector<cv::Point2f> proj;

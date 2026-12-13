@@ -89,11 +89,13 @@ struct LensCalibrationPanel: View {
                     Text("No saved calibration for this camera.").foregroundStyle(.secondary)
                 }
                 ForEach(model.saved, id: \.createdAt) { cal in
-                    Text(String(format: "%d×%d: %.2f px (%@), %d views, coverage %.0f%%, %@",
+                    Text(String(format: "%d×%d: %.2f px (%@), %d views, coverage %.0f%%, focal %.0f px, %@%@",
                                 cal.intrinsics.width, cal.intrinsics.height, cal.rmsPx, cal.quality.rawValue,
-                                cal.viewCount, cal.coverage * 100,
-                                cal.createdAt.formatted(date: .abbreviated, time: .shortened)))
+                                cal.viewCount, cal.coverage * 100, cal.intrinsics.fx,
+                                cal.createdAt.formatted(date: .abbreviated, time: .shortened),
+                                cal.isUsable ? "" : "  NOT USABLE: redo"))
                         .font(.system(.body, design: .monospaced))
+                        .foregroundStyle(cal.isUsable ? Color.primary : Color.red)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

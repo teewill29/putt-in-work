@@ -100,17 +100,26 @@ final class CalibrationSession: ObservableObject {
         }
     }
 
-    /// Fits the lens from the views collected so far and saves it.
+    /// Set briefly when Return is pressed before the requirements are met.
+    @Published private(set) var notReadyAt: Date?
+
+    /// Fits the lens from the views collected so far and saves it. Refused until the collector
+    /// is ready (enough views, coverage and tilt): a fit from too few or too flat views can show
+    /// a tiny error with a badly wrong focal length.
     func calibrate() {
         guard phase == .collecting else { return }
+        guard snapshot.status == .ready else {
+            notReadyAt = Date()
+            return
+        }
         phase = .fitting
         let name = cameraName, id = cameraID, fisheye = self.fisheye, board = self.board
         worker.withCollector { [weak self] c in
             let result: Result<LensCalibration, PuttError>
-            if let c, c.views.count >= 5 {
+            if let c, c.status == .ready {
                 result = Self.fit(c, board: board, fisheye: fisheye, cameraName: name, cameraID: id)
             } else {
-                result = .failure(PuttError("Not enough views yet. Keep moving the board around."))
+                result = .failure(PuttError("Not ready yet: more views, coverage or tilt needed."))
             }
             Task { @MainActor in self?.finish(result) }
         }
@@ -140,10 +149,12 @@ final class CalibrationSession: ObservableObject {
         var covered = Array(repeating: false, count: c.coveredCells.count)
         for v in views { for p in v { if let i = c.cell(of: p) { covered[i] = true } } }
         let coverage = Double(covered.filter { $0 }.count) / Double(max(1, covered.count))
-        return .success(LensCalibration(intrinsics: lens, rmsPx: r.rmsPx, perViewRmsPx: r.perViewRmsPx.map(\.doubleValue),
-                                        board: board, coverage: coverage, cameraName: cameraName, cameraID: cameraID,
-                                        createdAt: Date(), viewsPx: views.map { $0.flatMap { [$0.x, $0.y] } },
-                                        droppedViews: bad.count))
+        var cal = LensCalibration(intrinsics: lens, rmsPx: r.rmsPx, perViewRmsPx: r.perViewRmsPx.map(\.doubleValue),
+                                  board: board, coverage: coverage, cameraName: cameraName, cameraID: cameraID,
+                                  createdAt: Date(), viewsPx: views.map { $0.flatMap { [$0.x, $0.y] } },
+                                  droppedViews: bad.count)
+        cal.focalStdPx = r.focalStdPx >= 0 ? r.focalStdPx : nil
+        return .success(cal)
     }
 
     private func finish(_ result: Result<LensCalibration, PuttError>) {
@@ -159,9 +170,11 @@ final class CalibrationSession: ObservableObject {
             ]
             if cal.droppedViews > 0 { lines.append("Dropped \(cal.droppedViews) bad view(s)") }
             lines.append(focusLocked ? "Focus was locked" : "This camera doesn't allow focus lock")
-            guard q.usable else {
-                phase = .failed((["Too poor to use. Re-do it: hold the laptop still for each view and avoid glare."] + lines)
-                    .joined(separator: "\n"))
+            guard cal.isUsable else {
+                let why = cal.viewCount < LensCalibration.minViews
+                    ? "Too many views were blurred or glary and got dropped. Press R and start over: hold still for each click, no glare."
+                    : "Too poor to use. Press R and start over: hold still for each view and avoid glare."
+                phase = .failed(([why] + lines).joined(separator: "\n"))
                 return
             }
             do {

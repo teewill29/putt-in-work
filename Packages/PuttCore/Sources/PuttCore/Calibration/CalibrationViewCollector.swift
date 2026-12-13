@@ -29,6 +29,13 @@ public struct CalibrationViewCollector: Sendable {
         public var minViews: Int = 15
         public var targetViews: Int = 40
         public var minCoverage: Double = 0.85
+        /// A view counts as tilted about an axis when one board edge looks at least this much
+        /// longer than the opposite one (log ratio; 0.05 ≈ 5 %). Checked in calib_smoke: views
+        /// that just pass this pin the focal length; flat ones (≈ 0.01) don't.
+        public var tiltCue: Double = 0.05
+        /// Tilted views needed about each of the board's two axes. Without them the focal length
+        /// is not determined: it trades off against distance while the fit error stays tiny.
+        public var minTiltedViewsPerAxis: Int = 3
         public init() {}
     }
 
@@ -48,6 +55,8 @@ public struct CalibrationViewCollector: Sendable {
     public enum Status: Equatable, Sendable {
         case needViews(have: Int, need: Int)
         case needCoverage(coverage: Double)
+        /// Tilted views so far about each axis (left–right, top–bottom), and how many are needed.
+        case needTilt(leftRight: Int, topBottom: Int, need: Int)
         case ready
     }
 
@@ -80,10 +89,38 @@ public struct CalibrationViewCollector: Sendable {
     public var status: Status {
         if views.count < config.minViews { return .needViews(have: views.count, need: config.minViews) }
         if coverage < config.minCoverage { return .needCoverage(coverage: coverage) }
+        let (lr, tb) = tiltedViewCounts
+        if lr < config.minTiltedViewsPerAxis || tb < config.minTiltedViewsPerAxis {
+            return .needTilt(leftRight: lr, topBottom: tb, need: config.minTiltedViewsPerAxis)
+        }
         return .ready
     }
 
-    public var isFull: Bool { views.count >= config.targetViews && coverage >= config.minCoverage }
+    /// Views tilted about each board axis (left–right foreshortening, top–bottom).
+    public var tiltedViewCounts: (leftRight: Int, topBottom: Int) {
+        var lr = 0, tb = 0
+        for v in views {
+            let (a, b) = tilt(v)
+            if abs(a) >= config.tiltCue { lr += 1 }
+            if abs(b) >= config.tiltCue { tb += 1 }
+        }
+        return (lr, tb)
+    }
+
+    /// Foreshortening of a view: log of first-column edge length over last-column edge length,
+    /// and of first-row edge over last-row edge. Zero for a board facing the camera squarely.
+    /// Needs no lens model.
+    public func tilt(_ c: [Vec2]) -> (leftRight: Double, topBottom: Double) {
+        let n = board.cornerCount, cols = board.cols
+        guard c.count == n else { return (0, 0) }
+        let firstCol = (c[n - cols] - c[0]).length, lastCol = (c[n - 1] - c[cols - 1]).length
+        let firstRow = (c[cols - 1] - c[0]).length, lastRow = (c[n - 1] - c[n - cols]).length
+        guard firstCol > 0, lastCol > 0, firstRow > 0, lastRow > 0 else { return (0, 0) }
+        return (log(firstCol / lastCol), log(firstRow / lastRow))
+    }
+
+    /// Full = enough views and nothing else missing; stop collecting.
+    public var isFull: Bool { views.count >= config.targetViews && status == .ready }
 
     /// Grid cell index for a pixel, or nil outside the image.
     public func cell(of p: Vec2) -> Int? {
@@ -140,6 +177,12 @@ public struct CalibrationViewCollector: Sendable {
 
     func isNovel(_ corners: [Vec2]) -> Bool {
         if corners.contains(where: { cell(of: $0).map { !coveredCells[$0] } ?? false }) { return true }
+        // A tilted view about an axis that still needs tilt is always welcome.
+        let (lr, tb) = tiltedViewCounts, (a, b) = tilt(corners)
+        if (abs(a) >= config.tiltCue && lr < config.minTiltedViewsPerAxis)
+            || (abs(b) >= config.tiltCue && tb < config.minTiltedViewsPerAxis) {
+            return views.allSatisfy { Self.outerDistance(outer(corners), outer($0)) >= 2 }
+        }
         let minMove = config.noveltyFraction * Double(width)
         let o = outer(corners)
         return views.allSatisfy { Self.outerDistance(o, outer($0)) >= minMove }

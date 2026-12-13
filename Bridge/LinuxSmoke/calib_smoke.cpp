@@ -154,11 +154,25 @@ static void runCase(const char* name, const Lens& truth, int w, int h, double di
     CHECK(meanCornerErr < 0.12);
     CHECK(worstCornerErr < maxCornerPx);
 
+    // Same foreshortening cue as CalibrationViewCollector.tilt: these poses must meet the
+    // app's tilt requirement (3 views per axis with |log edge ratio| >= 0.05).
+    int tiltLR = 0, tiltTB = 0;
+    for (const auto& v : views) {
+        auto len = [&](int a, int b) { return std::hypot(v[2 * a] - v[2 * b], v[2 * a + 1] - v[2 * b + 1]); };
+        const int n = kCols * kRows;
+        if (std::fabs(std::log(len(n - kCols, 0) / len(n - 1, kCols - 1))) >= 0.05) ++tiltLR;
+        if (std::fabs(std::log(len(kCols - 1, 0) / len(n - 1, n - kCols))) >= 0.05) ++tiltTB;
+    }
+    std::printf("[%s] tilted views: left-right %d, top-bottom %d\n", name, tiltLR, tiltTB);
+    CHECK(tiltLR >= 3 && tiltTB >= 3);
+
     const auto r = piw::calibrateLens(views, kCols, kRows, kSq, w, h, truth.model);
     CHECK(r.ok);
     std::printf("[%s] rms %.4f px, fx %.2f (true %.2f) fy %.2f cx %.2f (true %.2f) cy %.2f (true %.2f)\n", name, r.rmsPx, r.K[0],
                 truth.K(0, 0), r.K[4], r.K[2], truth.K(0, 2), r.K[5], truth.K(1, 2));
     CHECK(r.rmsPx < 0.2);
+    std::printf("[%s] focal length std %.2f px (%.3f%%)\n", name, r.focalStdPx, 100 * r.focalStdPx / r.K[0]);
+    if (truth.model == piw::LensModel::standard) CHECK(r.focalStdPx > 0 && r.focalStdPx / r.K[0] < 0.003);
     CHECK(std::fabs(r.K[0] / truth.K(0, 0) - 1) < 0.005);
     CHECK(std::fabs(r.K[2] - truth.K(0, 2)) < 2.0 && std::fabs(r.K[5] - truth.K(1, 2)) < 2.0);
     CHECK(r.perViewRmsPx.size() == views.size());
@@ -284,6 +298,53 @@ int main() {
         CHECK(quickOK == 4 && accurateOK == 4);
         CHECK(sum / double(count) < 0.15);
         CHECK(worst < 0.8);
+    }
+
+    // 5 views facing the camera squarely: the fit error is tiny but the focal length is not
+    // pinned down (it trades off against distance), and OpenCV's std doesn't notice. This is why
+    // the app requires tilted views (CalibrationViewCollector) before it calibrates.
+    {
+        const Lens truth{piw::LensModel::standard, cv::Matx33d(950, 0, 645.5, 0, 950, 358.2, 0, 0, 1), {-0.12, 0.09, 0.0008, -0.0005, -0.02}};
+        std::vector<cv::Point3d> board;
+        for (int y = 0; y < kRows; ++y)
+            for (int x = 0; x < kCols; ++x) board.emplace_back(x * kSq, y * kSq, 0);
+        const cv::Vec3d center((kCols - 1) * kSq / 2, (kRows - 1) * kSq / 2, 0);
+        std::vector<std::vector<float>> views;
+        for (int k = 0; k < 5; ++k) {
+            const cv::Vec3d rvec(0.02 * (k % 2), -0.02 * (k / 2), 0.4 * k);
+            cv::Matx33d R;
+            cv::Rodrigues(rvec, R);
+            const cv::Vec3d tvec = cv::Vec3d(0.12 * (k - 2), 0.05 * ((k % 3) - 1), 0.5) - R * center;
+            const cv::Mat img = render(truth, rvec, tvec, w, h);
+            std::vector<float> c;
+            if (piw::findChessboard(img.data, w, h, size_t(w), kCols, kRows, c)) views.push_back(c);
+        }
+        CHECK(views.size() >= 4);
+        const auto r = piw::calibrateLens(views, kCols, kRows, kSq, w, h, piw::LensModel::standard);
+        std::printf("flat views only: %zu views, rms %.3f px, fx %.1f (true 950), focal std %.1f px (%.2f%%)\n",
+                    views.size(), r.rmsPx, r.K[0], r.focalStdPx, 100 * r.focalStdPx / r.K[0]);
+        CHECK(r.ok);
+
+        // The app's minimum: add 3 views per axis that just pass the tilt cue (>= 0.05).
+        int lr = 0, tb = 0;
+        for (int k = 0; k < 6; ++k) {
+            const double a = (k % 2 ? -1 : 1) * 0.42;
+            const cv::Vec3d rvec(k < 3 ? a : 0, k < 3 ? 0 : a, 0.3 * k);
+            cv::Matx33d R;
+            cv::Rodrigues(rvec, R);
+            const cv::Vec3d tvec = cv::Vec3d(0.08 * (k % 3 - 1), 0.04 * (k % 2), 0.5) - R * center;
+            std::vector<float> c;
+            if (!piw::findChessboard(render(truth, rvec, tvec, w, h).data, w, h, size_t(w), kCols, kRows, c)) continue;
+            auto len = [&](int p, int q) { return std::hypot(c[2 * p] - c[2 * q], c[2 * p + 1] - c[2 * q + 1]); };
+            const int n = kCols * kRows;
+            lr += std::fabs(std::log(len(n - kCols, 0) / len(n - 1, kCols - 1))) >= 0.05;
+            tb += std::fabs(std::log(len(kCols - 1, 0) / len(n - 1, n - kCols))) >= 0.05;
+            views.push_back(c);
+        }
+        const auto r2 = piw::calibrateLens(views, kCols, kRows, kSq, w, h, piw::LensModel::standard);
+        std::printf("plus minimum tilt (%d left-right, %d top-bottom): fx %.1f (true 950)\n", lr, tb, r2.K[0]);
+        CHECK(lr >= 3 && tb >= 3);
+        CHECK(r2.ok && std::fabs(r2.K[0] / 950 - 1) < 0.01);
     }
 
     std::vector<float> none;

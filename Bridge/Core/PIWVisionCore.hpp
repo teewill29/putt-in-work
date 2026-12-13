@@ -48,6 +48,8 @@ struct LensCalibrationResult {
     std::vector<double> D;
     double rmsPx = 0;
     std::vector<double> perViewRmsPx;
+    /// Standard deviation of fx in pixels (standard model only; -1 = not computed).
+    double focalStdPx = -1;
 };
 
 /// Calibrates from detected views. Each view: cols*rows corners (x, y pairs) as returned by

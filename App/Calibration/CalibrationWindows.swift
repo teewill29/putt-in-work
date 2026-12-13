@@ -256,7 +256,7 @@ struct CalibrationTVView: View {
                     .font(.system(size: 44, weight: .bold).monospacedDigit())
             }
             Text(hint).font(.system(size: 40, weight: .semibold)).foregroundColor(hintColor)
-                .lineLimit(4).minimumScaleFactor(0.5)
+                .lineLimit(5).minimumScaleFactor(0.5)
             Text("\(session.cameraLine)   detection \(Int(s.detectMs)) ms   motion \(motionText(s)) px/s (still below \(Int(session.config.stillMaxSpeedPxPerSec)))   Return = calibrate · Esc = cancel · R = start over")
                 .font(.system(size: 20)).foregroundColor(.gray)
                 .lineLimit(2)
@@ -278,16 +278,27 @@ struct CalibrationTVView: View {
         case .collecting: break
         }
         let s = session.snapshot
-        let ready = s.status == .ready
+        let now: String
         switch s.observation {
-        case .noBoard: return ready ? "Ready. Press Return to calibrate, or add more views." : "Show the whole checkerboard to the camera."
-        case .moving: return "Hold still. Brace your arms if this doesn't change."
-        case .holding(let p): return "Hold still… \(Int((p * 100).rounded()))%"
-        case .capture: return "Got it."
-        case .alreadyHave:
-            return ready ? "Got this one. Ready: press Return, or add views in red areas."
-                : "Got this one. Move or tilt the board, toward the red areas."
-        case .full: return "Enough views. Press Return to calibrate."
+        case .noBoard: now = "Show the whole checkerboard to the camera."
+        case .moving: now = "Hold still. Brace your arms if this doesn't change."
+        case .holding(let p): now = "Hold still… \(Int((p * 100).rounded()))%"
+        case .capture: now = "Got it."
+        case .alreadyHave: now = "Got this one. Move or tilt to a new position."
+        case .full: now = "Enough views."
+        }
+        let pressedEarly = session.notReadyAt.map { Date().timeIntervalSince($0) < 3 } ?? false
+        return now + "\n" + (pressedEarly ? "NOT READY YET. " : "") + Self.need(s.status)
+    }
+
+    /// What's still missing before Return calibrates.
+    static func need(_ status: CalibrationViewCollector.Status) -> String {
+        switch status {
+        case .needViews(let have, let need): return "Views: \(have) of \(need). Keep going."
+        case .needCoverage(let c): return "Coverage \(Int((c * 100).rounded()))%, need 85%: get the board into the red areas."
+        case .needTilt(let lr, let tb, let need):
+            return "Tilt more: tilted left/right \(min(lr, need)) of \(need), tilted toward/away \(min(tb, need)) of \(need). Tip the board (or phone) about 30°."
+        case .ready: return "Ready: press Return to calibrate, or add more views."
         }
     }
 
