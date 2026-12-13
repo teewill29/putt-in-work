@@ -10,12 +10,17 @@ import Foundation
 /// number from either end of the board, so comparisons try both orders.
 public struct CalibrationViewCollector: Sendable {
     public struct Config: Equatable, Sendable {
-        /// Corner movement between consecutive detections that still counts as "held still".
-        public var stillMaxMovePx: Double = 2.0
+        /// "Held still": mean corner speed between consecutive detections at most this. At
+        /// 12 px/s a 1/60 s exposure smears a corner by 0.2 px.
+        public var stillMaxSpeedPxPerSec: Double = 12
+        /// Mean corner movement always allowed between two detections (detector noise, and the
+        /// hand tremor of a board held close to the camera).
+        public var stillNoiseFloorPx: Double = 1.5
         /// How long the board must be held still before a view is taken.
-        public var stillHoldSec: Double = 0.4
+        public var stillHoldSec: Double = 0.25
         /// A longer gap between detections restarts the hold (frames were skipped or lost).
-        public var maxGapSec: Double = 0.5
+        /// Detection on a slow Mac can take several hundred milliseconds per frame.
+        public var maxGapSec: Double = 1.0
         /// A new view must move an outer corner by at least this fraction of the image width
         /// from every view already taken (unless it reaches a new coverage cell).
         public var noveltyFraction: Double = 0.04
@@ -53,6 +58,9 @@ public struct CalibrationViewCollector: Sendable {
     public private(set) var views: [[Vec2]] = []
     public private(set) var coveredCells: [Bool]
 
+    /// Mean corner speed between the last two detections, for the TV's status line.
+    public private(set) var lastMotionPxPerSec: Double?
+
     private var last: (corners: [Vec2], t: Double)?
     private var stillSince: Double?
     private var capturedThisHold = false
@@ -88,13 +96,16 @@ public struct CalibrationViewCollector: Sendable {
     public mutating func observe(corners: [Vec2]?, timestampSec t: Double) -> Observation {
         guard let corners, corners.count == board.cornerCount else {
             last = nil
+            lastMotionPxPerSec = nil
             stillSince = nil
             capturedThisHold = false
             return .noBoard
         }
         defer { last = (corners, t) }
-        guard let prev = last, t > prev.t, t - prev.t <= config.maxGapSec,
-              Self.maxMove(prev.corners, corners) <= config.stillMaxMovePx else {
+        let move = last.map { Self.meanMove($0.corners, corners) }
+        lastMotionPxPerSec = last.flatMap { prev in move.map { t > prev.t ? $0 / (t - prev.t) : .infinity } }
+        guard let prev = last, let move, t > prev.t, t - prev.t <= config.maxGapSec,
+              move <= max(config.stillNoiseFloorPx, config.stillMaxSpeedPxPerSec * (t - prev.t)) else {
             stillSince = nil
             capturedThisHold = false
             return .moving
@@ -147,11 +158,11 @@ public struct CalibrationViewCollector: Sendable {
         return min(fwd, rev)
     }
 
-    /// Largest corner movement between two detections, under the better numbering order.
-    static func maxMove(_ a: [Vec2], _ b: [Vec2]) -> Double {
+    /// Mean corner movement between two detections, under the better numbering order.
+    static func meanMove(_ a: [Vec2], _ b: [Vec2]) -> Double {
         guard a.count == b.count, !a.isEmpty else { return .infinity }
-        let fwd = zip(a, b).map { ($0 - $1).length }.max()!
-        let rev = zip(a, b.reversed()).map { ($0 - $1).length }.max()!
-        return min(fwd, rev)
+        let fwd = zip(a, b).map { ($0 - $1).length }.reduce(0, +)
+        let rev = zip(a, b.reversed()).map { ($0 - $1).length }.reduce(0, +)
+        return min(fwd, rev) / Double(a.count)
     }
 }

@@ -24,7 +24,7 @@ Wide lenses are distorted. Without correction, straight lines bend and measured 
 A screen is flatter than a taped print. Square size only affects each view's board pose, not the lens, so it needn't be known: the Mac screen's comes from its reported size, a tablet's is recorded as a nominal 20 mm.
 
 **Calibration requirements (in-app, OpenCV via the bridge):**
-- Live: a quick half-resolution detector tracks the board; a view is taken only after the board has been still for 0.4 s and differs from every view already taken (or reaches a new coverage cell). Taken views are re-detected at full resolution with sub-pixel accuracy (`findChessboardCornersSB`).
+- Live: a quick half-resolution detector tracks the board; a view is taken only after the board has been still (mean corner speed ≤ 12 px/s, or ≤ 1.5 px between detections) for 0.25 s and differs from every view already taken (or reaches a new coverage cell). Taken views are re-detected at full resolution with sub-pixel accuracy (`findChessboardCornersSB`).
 - Standard model for the iPhone; `cv::fisheye` only for very wide (action-camera) lenses (a toggle).
 - Views with a per-view error over 3× the median (and over 0.5 px) are dropped once and the fit is redone (at most 20 % of the views).
 - Output `{ model, width, height, K, D, rmsPx, perViewRmsPx, coverage, views }` as JSON in `~/Library/Application Support/Putt In Work/`, one file per camera + resolution. Target `rmsPx < 0.5`. Warn above 1.0; above that the result is refused.

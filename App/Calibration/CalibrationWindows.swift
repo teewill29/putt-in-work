@@ -71,8 +71,22 @@ final class FullScreenWindow: NSWindow {
         return w
     }
 
+    /// Shows a SwiftUI view filling the window. The hosting view must not size the window to
+    /// its content (by default it does, which pushed the TV view onto the Mac's screen).
+    func show<V: View>(_ view: V, on screen: NSScreen) {
+        let host = NSHostingView(rootView: view.frame(maxWidth: .infinity, maxHeight: .infinity))
+        host.sizingOptions = []
+        host.frame = NSRect(origin: .zero, size: screen.frame.size)
+        host.autoresizingMask = [.width, .height]
+        contentView = host
+        setFrame(screen.frame, display: true)
+    }
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+
+    // Never let AppKit move or resize it off its screen.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 /// Owns the calibration windows and the key handling. Keys (keyboard or clicker):
@@ -128,7 +142,7 @@ final class CalibrationController {
     private func open(boardScreen: NSScreen, layout: ScreenBoardLayout) {
         if let tv = Displays.external, tv != boardScreen {
             let w = FullScreenWindow.make(screen: tv)
-            w.contentView = NSHostingView(rootView: CalibrationTVView(session: session))
+            w.show(CalibrationTVView(session: session), on: tv)
             w.orderFrontRegardless()
             tvWindow = w
         }
@@ -144,7 +158,7 @@ final class CalibrationController {
 
     private func openFeedbackOnly(on screen: NSScreen) {
         let w = FullScreenWindow.make(screen: screen)
-        w.contentView = NSHostingView(rootView: CalibrationTVView(session: session))
+        w.show(CalibrationTVView(session: session), on: screen)
         w.makeKeyAndOrderFront(nil)
         tvWindow = w
         begin()
@@ -242,11 +256,17 @@ struct CalibrationTVView: View {
                     .font(.system(size: 44, weight: .bold).monospacedDigit())
             }
             Text(hint).font(.system(size: 40, weight: .semibold)).foregroundColor(hintColor)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("\(session.cameraLine)   detection \(Int(s.detectMs)) ms   Return = calibrate · Esc = cancel · R = start over")
+                .lineLimit(4).minimumScaleFactor(0.5)
+            Text("\(session.cameraLine)   detection \(Int(s.detectMs)) ms   motion \(motionText(s)) px/s (still below \(Int(session.config.stillMaxSpeedPxPerSec)))   Return = calibrate · Esc = cancel · R = start over")
                 .font(.system(size: 20)).foregroundColor(.gray)
+                .lineLimit(2)
         }
         .padding(.horizontal, 36).padding(.vertical, 22)
+    }
+
+    private func motionText(_ s: CalibrationSnapshot) -> String {
+        guard let m = s.motionPxPerSec, m.isFinite else { return "–" }
+        return String(Int(m.rounded()))
     }
 
     private var hint: String {
@@ -261,7 +281,7 @@ struct CalibrationTVView: View {
         let ready = s.status == .ready
         switch s.observation {
         case .noBoard: return ready ? "Ready. Press Return to calibrate, or add more views." : "Show the whole checkerboard to the camera."
-        case .moving: return "Hold still…"
+        case .moving: return "Hold still. Brace your arms if this doesn't change."
         case .holding(let p): return "Hold still… \(Int((p * 100).rounded()))%"
         case .capture: return "Got it."
         case .alreadyHave:

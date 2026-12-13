@@ -33,29 +33,71 @@ final class CalibrationCollectorTests: XCTestCase {
         let pts = corners(origin: Vec2(400, 300))
         XCTAssertEqual(c.observe(corners: pts, timestampSec: 0), .moving)  // nothing to compare yet
         if case .holding = c.observe(corners: pts, timestampSec: 0.1) {} else { XCTFail("expected holding") }
-        guard case .holding(let progress) = c.observe(corners: pts, timestampSec: 0.3) else { return XCTFail() }
-        XCTAssertEqual(progress, 0.75, accuracy: 1e-9)
-        XCTAssertEqual(c.observe(corners: pts, timestampSec: 0.45), .capture)
+        guard case .holding(let progress) = c.observe(corners: pts, timestampSec: 0.2) else { return XCTFail() }
+        XCTAssertEqual(progress, 0.8, accuracy: 1e-9)
+        XCTAssertEqual(c.observe(corners: pts, timestampSec: 0.3), .capture)
     }
 
     func testMovementResetsHold() {
         var c = makeCollector()
         let pts = corners(origin: Vec2(400, 300))
         _ = c.observe(corners: pts, timestampSec: 0)
-        _ = c.observe(corners: pts, timestampSec: 0.3)
+        _ = c.observe(corners: pts, timestampSec: 0.2)
         let moved = pts.map { $0 + Vec2(5, 0) }
-        XCTAssertEqual(c.observe(corners: moved, timestampSec: 0.35), .moving)
-        if case .holding = c.observe(corners: moved, timestampSec: 0.45) {} else { XCTFail("hold should restart") }
+        XCTAssertEqual(c.observe(corners: moved, timestampSec: 0.3), .moving)
+        XCTAssertEqual(c.lastMotionPxPerSec ?? 0, 50, accuracy: 1e-9)
+        if case .holding = c.observe(corners: moved, timestampSec: 0.4) {} else { XCTFail("hold should restart") }
+    }
+
+    /// A board held close to the camera shakes by a pixel or so; slow detection spaces frames out.
+    func testHandTremorAndSlowDetectionStillCapture() {
+        var c = makeCollector()
+        let pts = corners(origin: Vec2(400, 300))
+        var t = 0.0, got = false
+        for k in 0..<10 {
+            let shake = Vec2(k % 2 == 0 ? 0.6 : -0.6, k % 3 == 0 ? 0.5 : -0.4)  // ~1.2 px between detections
+            if c.observe(corners: pts.map { $0 + shake }, timestampSec: t) == .capture { got = true; break }
+            t += 0.35  // a slow Mac
+        }
+        XCTAssertTrue(got)
+    }
+
+    /// A slow drift above the speed limit never counts as still.
+    func testSteadyDriftIsMotion() {
+        var c = makeCollector()
+        var t = 0.0
+        for k in 0..<20 {
+            let obs = c.observe(corners: corners(origin: Vec2(400 + 3 * Double(k), 300)), timestampSec: t)
+            XCTAssertNotEqual(obs, .capture)
+            t += 0.1  // 3 px per 0.1 s = 30 px/s
+        }
     }
 
     func testGapOrLostBoardResetsHold() {
         var c = makeCollector()
         let pts = corners(origin: Vec2(400, 300))
         _ = c.observe(corners: pts, timestampSec: 0)
-        _ = c.observe(corners: pts, timestampSec: 0.3)
-        XCTAssertEqual(c.observe(corners: pts, timestampSec: 1.0), .moving)  // 0.7 s gap
-        XCTAssertEqual(c.observe(corners: nil, timestampSec: 1.1), .noBoard)
-        XCTAssertEqual(c.observe(corners: Array(pts.prefix(10)), timestampSec: 1.2), .noBoard)
+        _ = c.observe(corners: pts, timestampSec: 0.2)
+        XCTAssertEqual(c.observe(corners: pts, timestampSec: 1.5), .moving)  // 1.3 s gap
+        XCTAssertEqual(c.observe(corners: nil, timestampSec: 1.6), .noBoard)
+        XCTAssertNil(c.lastMotionPxPerSec)
+        XCTAssertEqual(c.observe(corners: Array(pts.prefix(10)), timestampSec: 1.7), .noBoard)
+    }
+
+    /// After a capture, moving to a new spot and holding there captures again.
+    func testCapturesAgainAfterMoving() {
+        var c = makeCollector()
+        var t = 0.0
+        var captures = 0
+        for spot in 0..<4 {
+            let pts = corners(origin: Vec2(300 + 250 * Double(spot), 300 + 100 * Double(spot % 2)))
+            for _ in 0..<8 {
+                if c.observe(corners: pts, timestampSec: t) == .capture { captures += 1; c.accept(pts) }
+                t += 0.15
+            }
+        }
+        XCTAssertEqual(captures, 4)
+        XCTAssertEqual(c.views.count, 4)
     }
 
     func testReversedNumberingIsNotMovement() {

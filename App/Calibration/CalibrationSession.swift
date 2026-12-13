@@ -11,6 +11,7 @@ struct CalibrationSnapshot: Equatable {
     var coveredCells: [Bool] = []
     var status: CalibrationViewCollector.Status = .needViews(have: 0, need: 15)
     var detectMs = 0.0
+    var motionPxPerSec: Double?
     var imageSize = CGSize(width: 1920, height: 1080)
 }
 
@@ -240,7 +241,8 @@ final class CalibrationWorker: @unchecked Sendable {
         let ms = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
         onUpdate?(CalibrationSnapshot(cornersPx: shown.map { CGPoint(x: $0.x, y: $0.y) }, observation: obs,
                                       viewCount: c.views.count, coveredCells: c.coveredCells, status: c.status,
-                                      detectMs: ms, imageSize: CGSize(width: luma.width, height: luma.height)))
+                                      detectMs: ms, motionPxPerSec: c.lastMotionPxPerSec,
+                                      imageSize: CGSize(width: luma.width, height: luma.height)))
     }
 }
 
