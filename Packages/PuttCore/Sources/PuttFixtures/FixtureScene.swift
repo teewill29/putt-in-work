@@ -1,0 +1,94 @@
+import Foundation
+
+public enum FixtureConstants {
+    public static let ballRadiusM = 0.021335
+}
+
+/// Ball at rest at `addressM` until `impactTimeSec`, then rolls in a straight line at constant
+/// deceleration until it stops.
+public struct BallMotion: Equatable, Codable, Sendable {
+    public var addressX: Double
+    public var addressY: Double
+    /// Launch direction, radians counter-clockwise from +x (the target line). Positive = left.
+    public var directionRad: Double
+    public var launchSpeedMps: Double
+    public var decelMps2: Double
+    public var impactTimeSec: Double
+
+    public init(addressX: Double = 0, addressY: Double = 0, directionRad: Double, launchSpeedMps: Double,
+                decelMps2: Double, impactTimeSec: Double) {
+        self.addressX = addressX
+        self.addressY = addressY
+        self.directionRad = directionRad
+        self.launchSpeedMps = launchSpeedMps
+        self.decelMps2 = decelMps2
+        self.impactTimeSec = impactTimeSec
+    }
+
+    /// Distance rolled at time t.
+    public func distance(at t: Double) -> Double {
+        let dt = t - impactTimeSec
+        guard dt > 0 else { return 0 }
+        guard decelMps2 > 0 else { return launchSpeedMps * dt }
+        let tStop = launchSpeedMps / decelMps2
+        let tc = min(dt, tStop)
+        return launchSpeedMps * tc - 0.5 * decelMps2 * tc * tc
+    }
+
+    /// Ball speed at time t.
+    public func speed(at t: Double) -> Double {
+        let dt = t - impactTimeSec
+        guard dt > 0 else { return 0 }
+        return max(0, launchSpeedMps - decelMps2 * dt)
+    }
+
+    /// Ball center (on the mat plane, z = radius above it) at time t.
+    public func center(at t: Double) -> Vec3 {
+        let s = distance(at: t)
+        return Vec3(addressX + s * cos(directionRad), addressY + s * sin(directionRad), FixtureConstants.ballRadiusM)
+    }
+}
+
+/// A putter head seen from above: a dark rectangle at `topHeightM`, optionally with a white
+/// alignment line, moving along +x. Its face (front edge) touches the ball at impact.
+public struct PutterMotion: Equatable, Codable, Sendable {
+    /// Heel-to-toe length (along y).
+    public var lengthM: Double = 0.10
+    /// Front-to-back depth (along x).
+    public var depthM: Double = 0.03
+    public var topHeightM: Double = 0.025
+    public var luma: Double = 35
+    public var alignmentLineWidthM: Double = 0.002
+    public var alignmentLineLuma: Double = 220
+    /// Putter speed at impact.
+    public var impactSpeedMps: Double
+    /// Deceleration after impact (follow-through).
+    public var followDecelMps2: Double = 4
+    public var impactTimeSec: Double
+    /// Face x at impact (ball address x − ball radius).
+    public var impactFaceX: Double
+    public var centerY: Double
+
+    public init(impactSpeedMps: Double, impactTimeSec: Double, impactFaceX: Double, centerY: Double) {
+        self.impactSpeedMps = impactSpeedMps
+        self.impactTimeSec = impactTimeSec
+        self.impactFaceX = impactFaceX
+        self.centerY = centerY
+    }
+
+    public func faceX(at t: Double) -> Double {
+        let dt = t - impactTimeSec
+        if dt <= 0 { return impactFaceX + impactSpeedMps * dt }
+        let tStop = impactSpeedMps / followDecelMps2
+        let tc = min(dt, tStop)
+        return impactFaceX + impactSpeedMps * tc - 0.5 * followDecelMps2 * tc * tc
+    }
+
+    /// Luma if (x, y) on the putter top at time t, else nil.
+    func luma(x: Double, y: Double, t: Double) -> Double? {
+        let face = faceX(at: t)
+        guard x <= face, x >= face - depthM, abs(y - centerY) <= lengthM / 2 else { return nil }
+        if alignmentLineWidthM > 0, abs(y - centerY) <= alignmentLineWidthM / 2 { return alignmentLineLuma }
+        return luma
+    }
+}

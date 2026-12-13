@@ -51,9 +51,11 @@ Packages/PuttCore/       # Foundation-only, Linux-testable
     Physics/             # roll, slope, cup, walls
     Greens/              # format, procedural generator, loaders
     Game/                # drill, 18 holes, mini golf, scoring, shot state machine
+    Sources/PuttFixtures/  # synthetic clip renderer; shares NO code with PuttCore on purpose
+    Sources/fixturegen/    # CLI: swift run -c release fixturegen --out DIR ... (PGM frames + truth.json)
   Tests/PuttCoreTests/
-tools/                   # fixture generator (Swift CLI target in PuttCore)
-fixtures/                # small synthetic + real clips with expected results
+  Tests/PuttFixturesTests/
+fixtures/                # real clips with expected results (synthetic ones are generated, not committed)
 ```
 
 ## Build, release and install
