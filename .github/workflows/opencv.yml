@@ -1,0 +1,50 @@
+name: OpenCV
+
+# Builds the minimal static OpenCV for the app once and publishes it as a release asset, so
+# app builds download it instead of spending ~10+ macOS minutes rebuilding it.
+# Bump RELEASE_TAG when scripts/build-opencv.sh changes in a way that matters.
+on:
+  push:
+    paths:
+      - "scripts/build-opencv.sh"
+      - ".github/workflows/opencv.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  OPENCV_VERSION: "4.11.0"
+  RELEASE_TAG: opencv-4.11.0-r1
+  ASSET: opencv-4.11.0-macos13-x86_64.tar.gz
+
+jobs:
+  build:
+    name: Build OpenCV (macOS 13, x86_64)
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Already published?
+        id: check
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "$RELEASE_TAG already published, nothing to do."
+          fi
+
+      - name: Build
+        if: steps.check.outputs.exists != 'true'
+        run: bash scripts/build-opencv.sh "$PWD/opencv-out"
+
+      - name: Publish
+        if: steps.check.outputs.exists != 'true'
+        run: |
+          tar czf "$ASSET" -C opencv-out .
+          ls -lh "$ASSET"
+          gh release create "$RELEASE_TAG" "$ASSET" --target "$GITHUB_SHA" --prerelease \
+            --title "OpenCV $OPENCV_VERSION (macOS 13, x86_64, static, minimal)" \
+            --notes "Build dependency for Putt In Work, not an app release. Modules: core, imgproc, calib3d, features2d, flann, objdetect. Built by scripts/build-opencv.sh."

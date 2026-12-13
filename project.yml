@@ -13,6 +13,20 @@ settings:
   base:
     MACOSX_DEPLOYMENT_TARGET: "13.0"
     SWIFT_VERSION: "5.0"
+    CLANG_CXX_LANGUAGE_STANDARD: c++17
+    CLANG_CXX_LIBRARY: libc++
+    # Prebuilt static OpenCV, unpacked by CI into vendor/opencv (see .github/workflows/opencv.yml).
+    LIBRARY_SEARCH_PATHS: $(SRCROOT)/vendor/opencv/lib
+    OPENCV_LDFLAGS: -ObjC -lopencv -lz -lc++
+
+schemes:
+  PuttBridgeTests:
+    build:
+      targets:
+        PuttBridge: all
+        PuttBridgeTests: [test]
+    test:
+      targets: [PuttBridgeTests]
 
 targets:
   PuttInWork:
@@ -22,6 +36,8 @@ targets:
       - App
     dependencies:
       - package: PuttCore
+      - target: PuttBridge
+        embed: false
     info:
       path: App/Info.plist
       properties:
@@ -48,5 +64,38 @@ targets:
         DEVELOPMENT_TEAM: ""
         ENABLE_HARDENED_RUNTIME: NO
         GENERATE_INFOPLIST_FILE: NO
+        OTHER_LDFLAGS: $(inherited) $(OPENCV_LDFLAGS)
     scheme:
       gatherCoverageData: false
+
+  # Objective-C++ wrapper around OpenCV. Static, so nothing extra to embed or sign.
+  PuttBridge:
+    type: framework.static
+    platform: macOS
+    sources:
+      - path: Bridge/Core
+        headerVisibility: project
+      - path: Bridge/ObjC
+        headerVisibility: public
+    settings:
+      base:
+        PRODUCT_NAME: PuttBridge
+        PRODUCT_BUNDLE_IDENTIFIER: local.puttinwork.bridge
+        DEFINES_MODULE: YES
+        GENERATE_INFOPLIST_FILE: YES
+        HEADER_SEARCH_PATHS: $(SRCROOT)/vendor/opencv/include $(SRCROOT)/Bridge/Core
+        SKIP_INSTALL: YES
+
+  PuttBridgeTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - Bridge/Tests
+    dependencies:
+      - target: PuttBridge
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.puttinwork.bridgetests
+        GENERATE_INFOPLIST_FILE: YES
+        OTHER_LDFLAGS: $(inherited) $(OPENCV_LDFLAGS)

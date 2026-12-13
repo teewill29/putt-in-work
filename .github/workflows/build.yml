@@ -39,9 +39,26 @@ jobs:
       - name: swift test
         run: swift test --package-path Packages/PuttCore
 
+  bridge-core-linux:
+    name: Bridge C++ core (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: opencv
+        with:
+          path: .opencv-linux
+          key: opencv-linux-${{ hashFiles('scripts/build-opencv.sh') }}
+      - name: Build OpenCV (cache miss only)
+        if: steps.opencv.outputs.cache-hit != 'true'
+        run: bash scripts/build-opencv.sh "$PWD/.opencv-linux"
+      - name: Smoke test
+        run: bash Bridge/LinuxSmoke/run.sh "$PWD/.opencv-linux"
+
   build-mac:
     name: Build app (macOS, x86_64)
-    needs: test-linux
+    needs: [test-linux, bridge-core-linux]
     if: >-
       github.ref == 'refs/heads/main' ||
       startsWith(github.ref, 'refs/tags/') ||
@@ -55,6 +72,8 @@ jobs:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
       APP: build/Build/Products/Release/Putt In Work.app
+      OPENCV_RELEASE: opencv-4.11.0-r1
+      OPENCV_ASSET: opencv-4.11.0-macos13-x86_64.tar.gz
     steps:
       - uses: actions/checkout@v4
 
@@ -64,8 +83,35 @@ jobs:
           brew install xcodegen
           xcodegen --version
 
+      - name: OpenCV (prebuilt by opencv.yml)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p vendor/opencv
+          gh release download "$OPENCV_RELEASE" -p "$OPENCV_ASSET" -D "$RUNNER_TEMP" \
+            || { echo "::error::OpenCV release $OPENCV_RELEASE not found. Run the OpenCV workflow first."; exit 1; }
+          tar xzf "$RUNNER_TEMP/$OPENCV_ASSET" -C vendor/opencv
+          cat vendor/opencv/VERSION
+          lipo -info vendor/opencv/lib/libopencv.a
+
       - name: Generate project
         run: xcodegen generate
+
+      - name: Rosetta (to run x86_64 tests on this arm64 runner)
+        run: /usr/bin/pgrep -q oahd || sudo softwareupdate --install-rosetta --agree-to-license
+
+      - name: Bridge smoke test (OpenCV ArUco, x86_64 under Rosetta)
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project PuttInWork.xcodeproj \
+            -scheme PuttBridgeTests \
+            -destination 'platform=macOS,arch=x86_64' \
+            -derivedDataPath build-tests \
+            ARCHS=x86_64 ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO \
+            2>&1 | tee test.log | grep -E "error:|Test Case .*(passed|failed)|Executed|TEST (SUCCEEDED|FAILED)" || true
+          grep -q "TEST SUCCEEDED" test.log
 
       - name: Cache SwiftPM
         uses: actions/cache@v4
