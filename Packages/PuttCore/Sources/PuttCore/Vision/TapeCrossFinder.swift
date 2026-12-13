@@ -105,37 +105,11 @@ public enum TapeCrossFinder {
         for p in pts { c0 += p }
         c0 = c0 / Double(pts.count)
 
-        // 3. Strip directions: the angles whose perpendicular projection is sharpest.
+        // 3. Strip directions: the angle whose perpendicular projection is sharpest is the first
+        // strip. Its pixels are then removed and the search repeated for the second, so a
+        // strip that looks smaller (seen at an angle) isn't swamped by the bigger one.
         let span = Double(2 * r + 2)
         let bins = Int(span) + 1
-        func sharpness(_ theta: Double) -> Double {
-            let nx = -sin(theta), ny = cos(theta)
-            var h = [Int](repeating: 0, count: bins)
-            for p in pts {
-                let d = nx * (p.x - c0.x) + ny * (p.y - c0.y) + span / 2
-                let b = Int(d / 2) * 2
-                if b >= 0 && b < bins { h[b] += 1 }
-            }
-            var s = 0.0
-            for v in h where v > 0 { s += Double(v * v) }
-            return s
-        }
-        let steps = 180
-        let scores = (0..<steps).map { sharpness(Double($0) * .pi / Double(steps)) }
-        func refineAngle(_ i: Int) -> Double {
-            let a = scores[(i + steps - 1) % steps], b = scores[i], c = scores[(i + 1) % steps]
-            let den = a - 2 * b + c
-            let off = den < 0 ? 0.5 * (a - c) / den : 0
-            return (Double(i) + max(-0.5, min(0.5, off))) * .pi / Double(steps)
-        }
-        let i1 = scores.indices.max { scores[$0] < scores[$1] }!
-        func angDist(_ i: Int, _ j: Int) -> Int { let d = abs(i - j) % steps; return min(d, steps - d) }
-        guard let i2 = scores.indices.filter({ angDist($0, i1) >= 40 }).max(by: { scores[$0] < scores[$1] }) else {
-            return .failure(PuttError("Couldn't find two tape strips."))
-        }
-        var angles = [refineAngle(i1), refineAngle(i2)]
-
-        // 4. Rough center lines and widths from the blob's projections.
         func roughLine(_ theta: Double) -> (offset: Double, width: Double) {
             let nx = -sin(theta), ny = cos(theta)
             var h = [Int](repeating: 0, count: bins)
@@ -152,6 +126,39 @@ public enum TapeCrossFinder {
             for b in lo...hi { sw += Double(h[b]); s += Double(h[b]) * Double(b) }
             return (s / sw - span / 2, Double(hi - lo + 1))
         }
+        func sharpness(_ theta: Double, _ set: [Vec2]) -> Double {
+            let nx = -sin(theta), ny = cos(theta)
+            var h = [Int](repeating: 0, count: bins)
+            for p in set {
+                let d = nx * (p.x - c0.x) + ny * (p.y - c0.y) + span / 2
+                let b = Int(d / 2) * 2
+                if b >= 0 && b < bins { h[b] += 1 }
+            }
+            var s = 0.0
+            for v in h where v > 0 { s += Double(v * v) }
+            return s
+        }
+        let steps = 180
+        func bestAngle(_ set: [Vec2], excluding avoid: Int?) -> (Int, Double)? {
+            let scores = (0..<steps).map { sharpness(Double($0) * .pi / Double(steps), set) }
+            func angDist(_ i: Int, _ j: Int) -> Int { let d = abs(i - j) % steps; return min(d, steps - d) }
+            let allowed = scores.indices.filter { i in avoid.map { angDist(i, $0) >= 30 } ?? true }
+            guard let i = allowed.max(by: { scores[$0] < scores[$1] }), scores[i] > 0 else { return nil }
+            let a = scores[(i + steps - 1) % steps], b = scores[i], c = scores[(i + 1) % steps]
+            let den = a - 2 * b + c
+            let off = den < 0 ? 0.5 * (a - c) / den : 0
+            return (i, (Double(i) + max(-0.5, min(0.5, off))) * .pi / Double(steps))
+        }
+        guard let (i1, a1) = bestAngle(pts, excluding: nil) else { return .failure(PuttError("Couldn't find the tape strips.")) }
+        let first = roughLine(a1)
+        let n1 = Vec2(-sin(a1), cos(a1))
+        let rest = pts.filter { abs(n1.dot($0 - c0) - first.offset) > first.width / 2 + 2 }
+        guard rest.count >= config.minBlobPixels / 3, let (_, a2) = bestAngle(rest, excluding: i1) else {
+            return .failure(PuttError("Only one tape strip there: a cross needs two."))
+        }
+        var angles = [a1, a2]
+
+        // 4. Rough center lines and widths from the blob's projections.
         let rough = angles.map(roughLine)
         var widths = rough.map(\.width)
         // Lines as (point on line, unit direction).

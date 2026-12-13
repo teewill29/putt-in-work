@@ -82,7 +82,7 @@ func renderMat(_ cam: DownCamera, crosses: [Vec2], widthM: Double = 0.024, armM:
     let specs = crosses.map { TapeCrossSpec(centerX: $0.x, centerY: $0.y, angleRad: angleRad, stripWidth: widthM, armLength: armM) }
     let regions = crosses.map { c -> (Int, Int, Int, Int) in
         let p = cam.project(c.x, c.y)
-        let r = 110
+        let r = Int(max(110.0, armM * 4000))
         return (Int(p.x) - r, Int(p.y) - r, Int(p.x) + r, Int(p.y) + r)
     }
     let px = TapeCrossRenderer.render(width: cam.width, height: cam.height, crosses: specs, regions: regions,
