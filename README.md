@@ -30,10 +30,8 @@ With no argument it picks the newest `PuttInWork*` download in `~/Downloads`. To
 
 ## Hardware (v1)
 
-- **Camera:** GoPro HERO (borrowed). Two ways to use it:
-  - **Recorded:** shoot 2.7K at 60fps to the SD card, then drop the file into the app. This is the most accurate mode and the one used to validate the tracker.
-  - **Live:** not via GoPro (its webcam mode needs a paid app). Use the iPhone as a Continuity Camera (1080p60), wired over USB-C if possible, with Center Stage off.
-  - Any other camera the Mac sees also works live. A 60–120fps global-shutter USB camera is the planned upgrade.
+- **Camera:** iPhone 15 as a Continuity Camera (1920×1080 at up to 60 fps), wired over USB-C, Center Stage off, phone locked and still in landscape with the long side of the picture along the target line. Any camera the Mac sees also works. A 60–120fps global-shutter USB camera is the planned upgrade. (The borrowed GoPro is shelved: its webcam mode needs a paid app.)
+  - Recorded clips: the app can analyze any video file frame by frame (Analyze video file…). Which iPhone recording mode to use for review sessions is still open.
 - **Mount:** camera pointing straight down, about 3–4 ft above the carpet, centered over the hitting area. Use a boom arm, light stand or clamp on furniture. It must not move during a session.
 - **Surface:** low-pile carpet or a putting mat. If the carpet is light or patterned, put a dark solid strip (felt, matte vinyl) under the 2 ft tracking zone.
 - **Markers:** 4 printed ArUco markers taped at the corners of the tracking zone (the app generates them). Measure their spacing with a tape measure.
@@ -41,9 +39,3 @@ With no argument it picks the newest `PuttInWork*` download in `~/Downloads`. To
 - **Backstop:** cushion or towel 4–6 ft out so the ball stops.
 - **Display:** Mac with HDMI to the TV. The sim goes fullscreen on the TV, the controls stay on the Mac screen.
 - **Optional:** a wireless presentation clicker for hands-free controls (it acts as a keyboard).
-
-## GoPro settings
-
-- Resolution/frame rate: **2.7K60** for recorded sessions.
-- Lens: **Linear** if the camera offers it. If it only has Wide, lens calibration handles the fisheye.
-- Stabilization: **off**. Stabilization crops and warps each frame, which breaks calibration.

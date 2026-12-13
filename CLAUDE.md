@@ -27,7 +27,7 @@ This is the same process the owner already uses to build his Logic plugins.
 - **Core logic in a Swift package** (`PuttCore`) that imports only Foundation: vision math, calibration math, physics, greens, game rules. It must build and pass `swift test` **on Linux**, so tests run in your environment without spending macOS CI minutes.
 - **App target** (generated with XcodeGen in CI from `project.yml`): camera, file reading, OpenCV bridge, rendering, windows.
 - **Camera:** AVFoundation `AVCaptureSession` + `AVCaptureVideoDataOutput`. Pick the device format with the highest frame rate at ≥ 1080p. Timestamps come from each `CMSampleBuffer`'s presentation time.
-- **Recorded files:** `AVAssetReader` reads every frame of a GoPro clip with its exact presentation time.
+- **Recorded files:** `AVAssetReader` reads every frame of a recorded clip with its exact presentation time.
 - **OpenCV 4.11.0**, minimal static build (core, imgproc, calib3d, features2d, flann, objdetect) from `scripts/build-opencv.sh`. The `OpenCV` workflow builds it once for macOS 13 x86_64 and publishes it as the `opencv-4.11.0-r1` release asset; app builds download it into `vendor/opencv`. Bump the release tag (in both workflows) when the build script changes. Used for ArUco markers, lens calibration (`cv::fisheye` and the standard model), `solvePnP`, sub-pixel corners.
 - **Rendering: SceneKit.** It works on older macOS versions. Keep rendering behind a protocol so it can be swapped later.
 - **Windows:** a fullscreen **TV window** on the external display (the sim) and a **control window** on the Mac's screen (setup, test screen, settings).

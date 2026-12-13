@@ -4,19 +4,19 @@ How the camera turns a putt into numbers. Accuracy targets are in `SPEC.md`: sta
 
 ## 1. Camera setup
 
-- Camera points straight down, 3–4 ft above the surface. At that height a GoPro covers several feet, and at 1080p the ball is roughly 50–70 px across. That's plenty.
+- Camera points straight down, 3–4 ft above the surface. At that height a wide phone or action-camera lens covers several feet, and at 1080p the ball is roughly 50–70 px across. That's plenty.
 - Tracking zone: from about 4 in behind the ball to 24 in in front of it, plus some width for putter tracking.
 - The camera must not move during a session. If marker positions drift by more than 2 px between frames, warn and pause.
 - **Orientation (rolling shutter):** mount the camera so the target line runs along the image's long (horizontal) axis. See section 4.
-- **GoPro checks before calibrating:** confirm the camera offers (a) stabilization off, (b) a Linear lens. Stabilization that can't be turned off is a blocker: it warps each frame differently and no lens calibration can undo that. No Linear is fine (fisheye model). GoPro is for recorded clips only; live uses the iPhone (Continuity Camera), which needs its own lens calibration and readout-time measurement.
+- **Camera checks before calibrating:** stabilization and automatic reframing (Center Stage) must be off. Either warps each frame differently and no lens calibration can undo that. The iPhone (Continuity Camera) is the current camera; it needs its own lens calibration and readout-time measurement.
 
 ## 2. Lens calibration (once per camera + resolution + lens mode)
 
-GoPro lenses are heavily distorted. Without correction, straight lines bend and measured speed and direction drift across the frame.
+Wide lenses are distorted. Without correction, straight lines bend and measured speed and direction drift across the frame.
 
 **Procedure (owner does this once):**
 1. Print a checkerboard (9×6 inner corners, 25 mm squares) and tape it flat to a stiff board. Measure a square with a ruler to confirm print scale.
-2. Record a 30-second video in the exact mode used for putting (e.g. GoPro 2.7K60 Linear, and separately the iPhone Continuity Camera at 1080p60). Move the board through the whole frame, including corners and edges, at different tilts.
+2. Record a 30-second video in the exact mode used for putting (currently the iPhone Continuity Camera at 1080p; a recorded-clip mode gets its own calibration). Move the board through the whole frame, including corners and edges, at different tilts.
 3. Drop the video onto the app's **Lens Calibration** screen.
 
 **Calibration requirements (in-app, OpenCV via the bridge):**
@@ -49,7 +49,7 @@ The app undistorts **points** (marker corners, ball centers), not whole frames. 
 - **Recorded file:** `AVAssetReader` with `AVAssetReaderTrackOutput`, reading every frame (no playback, no drops). Timestamp = each sample buffer's presentation time. Don't trust the nominal fps. Read it from the frames.
 - **Live:** `AVCaptureVideoDataOutput`. List the device's formats, pick the highest frame rate at ≥ 1080p, and lock `activeVideoMinFrameDuration`/`activeVideoMaxFrameDuration` to it. Timestamp = the sample buffer's presentation time (host clock). Count drops via `captureOutput(_:didDrop:from:)`. Set `alwaysDiscardsLateVideoFrames = false` while a shot is being tracked.
 - Show what the camera actually delivers in the test screen: format, fps, dropped frames.
-- **Rolling shutter.** GoPros and most webcams read the sensor row by row over a readout time `τ` (often 5–20 ms). A point in image row `y` was captured at `t_frame + (y / H) · τ` (`H` = image height in rows; sign depends on readout direction). The ball's path is unaffected (each center is a real position), but its timestamps are skewed. Motion along the readout direction scales measured speed by about `1 ± v·τ / H_m` (`H_m` = frame height on the mat): at 2.5 m/s, τ = 15 ms, H_m = 1 m that is ~4%, more than the whole speed budget. Motion across rows is nearly unaffected (~0.3% at a 5° start line). So:
+- **Rolling shutter.** Phones, action cameras and most webcams read the sensor row by row over a readout time `τ` (often 5–20 ms). A point in image row `y` was captured at `t_frame + (y / H) · τ` (`H` = image height in rows; sign depends on readout direction). The ball's path is unaffected (each center is a real position), but its timestamps are skewed. Motion along the readout direction scales measured speed by about `1 ± v·τ / H_m` (`H_m` = frame height on the mat): at 2.5 m/s, τ = 15 ms, H_m = 1 m that is ~4%, more than the whole speed budget. Motion across rows is nearly unaffected (~0.3% at a 5° start line). So:
   1. Mount the camera with the target line along image rows (section 1).
   2. The tracker timestamps each ball center with its row: `t = t_frame + (y / H) · τ`.
   3. Measure `τ` per camera mode, stored with the lens calibration: film a mains-powered LED or fluorescent light up close (it flickers at 120 Hz in the US). With a fast shutter, the frame shows horizontal bands; `τ = H · (1/120) / rowsPerBandPeriod`. Until `τ` is measured, assume 0 and keep the orientation rule.

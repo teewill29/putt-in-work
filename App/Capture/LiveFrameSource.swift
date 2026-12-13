@@ -73,16 +73,35 @@ final class LiveFrameSource: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
               let range = chosen.2 else { throw StartError.noUsableFormat }
         do {
             try device.lockForConfiguration()
-            device.activeFormat = chosen.0
-            device.activeVideoMinFrameDuration = range.minFrameDuration
-            device.activeVideoMaxFrameDuration = range.minFrameDuration
-            device.unlockForConfiguration()
         } catch {
             throw StartError.cannotOpen("couldn't lock the camera format: \(error.localizedDescription)")
         }
+        let format = chosen.0, frameDuration = range.minFrameDuration
+        func apply() {
+            if device.activeFormat != format { device.activeFormat = format }
+            device.activeVideoMinFrameDuration = frameDuration
+            device.activeVideoMaxFrameDuration = frameDuration
+        }
+        apply()
         mode = target
         frameIndex = 0
-        queue.async { [session] in session.startRunning() }
+        // macOS can reset the format and frame rate when the session starts. Hold the
+        // configuration lock across startRunning, re-apply, then release it.
+        queue.async { [session, device] in
+            session.startRunning()
+            apply()
+            device.unlockForConfiguration()
+        }
+    }
+
+    /// What the camera reports it is doing right now (call from `queue`).
+    var activeDescription: String {
+        let dims = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
+        func fps(_ d: CMTime) -> String {
+            let sec = CMTimeGetSeconds(d)
+            return sec > 0 && sec.isFinite ? String(format: "%.2f", 1 / sec) : "?"
+        }
+        return "\(dims.width)×\(dims.height), frame rate locked \(fps(device.activeVideoMinFrameDuration))–\(fps(device.activeVideoMaxFrameDuration)) fps"
     }
 
     func stop() {

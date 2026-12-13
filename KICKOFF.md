@@ -13,7 +13,7 @@ We're building Phase 0 and then Phase 1 of a native macOS putting simulator. Mea
 
 **My Mac:** macOS 13.7.1 Ventura, chip Intel (dual-core i5, 2017 MacBook Pro). I can't install Xcode and can't update macOS. Builds have to happen in GitHub Actions, and I install the built app with `scripts/install.sh`, same as my Logic plugins.
 
-**My setup:** a borrowed base-model GoPro HERO. It records 2.7K at 60fps to the SD card. Its USB webcam mode, if this model supports it, outputs 30fps. My Mac outputs over HDMI to my TV. I'm putting on carpet.
+**My setup:** iPhone 15 as the camera (Continuity Camera, 1080p60). The borrowed GoPro is shelved because its webcam mode needs a paid app. My Mac outputs over HDMI to my TV. I'm putting on carpet.
 
 **First, before writing code:**
 1. Check the docs' framework choices against my macOS version. Tell me what has to change (SwiftUI vs AppKit, OpenCV version, anything else).

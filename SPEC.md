@@ -27,8 +27,8 @@ Results that miss confidence thresholds are rejected, not shown.
 
 ## Input sources
 
-1. **Recorded file (most accurate).** A GoPro clip at 2.7K60 is dropped onto the app. The app finds every putt in the clip, analyzes each one, and replays them in the sim. Used for review sessions and for validating the tracker.
-2. **Live camera.** Any camera AVFoundation sees. The app picks the highest frame rate the camera offers. Used for live play. GoPro webcam mode is out (it needs GoPro's paid desktop app). First live candidate: the owner's iPhone 15 as a Continuity Camera (1920×1080 at 60 fps, confirmed visible in build 1), ideally wired over USB-C, Center Stage off. Its frame delivery and drops must be measured on the test screen before trusting it.
+1. **Recorded file.** A video clip (camera and mode to be chosen; the GoPro is shelved) is dropped onto the app. The app finds every putt in the clip, analyzes each one, and replays them in the sim. Used for review sessions and for validating the tracker.
+2. **Live camera.** Any camera AVFoundation sees. The app picks the highest frame rate the camera offers. Used for live play. The GoPro is shelved (its webcam mode needs a paid desktop app). Live camera: the owner's iPhone 15 as a Continuity Camera (1920×1080 at 60 fps, confirmed visible in build 1), ideally wired over USB-C, Center Stage off. Its frame delivery and drops must be measured on the test screen before trusting it.
 3. **iPhone tracker (Phase 6, on hold).** A small iPhone app runs the same `PuttCore` tracking at 240fps and sends shot data to the Mac over the local network.
 
 All sources feed the same pipeline through a `FrameSource` protocol that yields `Frame { pixelBuffer, timestampSec }`. The iPhone tracker sends finished shots instead of frames.

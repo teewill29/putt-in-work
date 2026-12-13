@@ -26,14 +26,15 @@ final class SourceCheckModel: ObservableObject {
         var monitor = FrameTimingMonitor(windowSize: 180)
         var lastPublish = 0.0
         src.onDrop = { monitor.frameDropped() }
-        src.onFrame = { [weak self] frame in
+        src.onFrame = { [weak self, weak src] frame in
             monitor.frameDelivered(timestampSec: frame.timestampSec)
             // Publish twice a second; all monitor state stays on the capture queue.
             guard frame.timestampSec - lastPublish >= 0.5 else { return }
             lastPublish = frame.timestampSec
             let snapshot = monitor
             let w = CVPixelBufferGetWidth(frame.pixelBuffer), h = CVPixelBufferGetHeight(frame.pixelBuffer)
-            Task { @MainActor in self?.publish(snapshot, width: w, height: h) }
+            let active = src?.activeDescription ?? "?"
+            Task { @MainActor in self?.publish(snapshot, width: w, height: h, active: active) }
         }
         do {
             try src.start()
@@ -53,10 +54,11 @@ final class SourceCheckModel: ObservableObject {
         liveStatus = "Not running"
     }
 
-    private func publish(_ m: FrameTimingMonitor, width: Int, height: Int) {
+    private func publish(_ m: FrameTimingMonitor, width: Int, height: Int, active: String) {
         guard running else { return }
         guard let s = m.recent else { return }
         liveLines = [
+            "Camera reports: \(active)",
             "Frames: \(width)×\(height), \(m.totalFrames) delivered",
             String(format: "Delivered fps (last %d frames): %.2f", s.frameCount, s.deliveredFps),
             String(format: "Median-interval fps: %.2f", s.medianFps),
