@@ -5,6 +5,7 @@ How the camera turns a putt into numbers. Accuracy targets are in `SPEC.md`: sta
 ## 1. Camera setup
 
 - Camera points straight down, 3–4 ft above the surface. At that height a wide phone or action-camera lens covers several feet, and at 1080p the ball is roughly 50–70 px across. That's plenty.
+- **Measured (Dec 2026):** the iPhone 15 Continuity Camera at 1920×1080 calibrated twice to fx ≈ 2500 px (2518 from 5 views, 2500 from 15 tilt-checked views): only about 42° across, much narrower than expected. The view on the mat is about 0.77 × camera height wide and 0.43 × height deep: at 3.5 ft, about 2.7 × 1.5 ft, with the ball about 100 px across. That fits the Phase 1 ball zone (4 in behind to 24 in in front) with little margin and is too tight for putter backswing tracking later. At about 5 ft it's 3.8 × 2.2 ft with the ball about 70 px. The lens calibration doesn't change with height. Any zoom or framing setting on the Continuity Camera must stay fixed: it changes the lens.
 - Tracking zone: from about 4 in behind the ball to 24 in in front of it, plus some width for putter tracking.
 - The camera must not move during a session. If marker positions drift by more than 2 px between frames, warn and pause.
 - **Orientation (rolling shutter):** mount the camera so the target line runs along the image's long (horizontal) axis. See section 4.
