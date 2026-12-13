@@ -18,13 +18,13 @@ Built with Claude Code on the web. GitHub Actions builds the Mac app, so nothing
 
 1. Claude Code (web) pushes code to this repo.
 2. GitHub Actions runs the tests, builds `Putt In Work.app` on a GitHub Mac, and uploads it as a zip.
-3. On my Mac: download the zip from the latest workflow run (Actions tab) or Release, then run:
+3. On my Mac: open the latest green run in the Actions tab, download the `PuttInWork-buildN` artifact at the bottom, then run:
 
 ```
-bash scripts/install.sh ~/Downloads/PuttInWork.zip
+bash scripts/install.sh
 ```
 
-That unzips it, clears the "downloaded from the internet" block, replaces the copy in `/Applications` and launches it. The camera permission prompt may show up again after each new build. Click Allow.
+With no argument it picks the newest `PuttInWork*` download in `~/Downloads`. To pick one, pass its path: `bash scripts/install.sh ~/Downloads/PuttInWork-build12.zip`. It unzips it, clears the "downloaded from the internet" block, replaces the copy in `/Applications` and launches it. The camera permission prompt may show up again after each new build. Click Allow.
 
 **Build minutes:** macOS builds burn through GitHub's free allowance fast on a private repo. Public repos build free.
 

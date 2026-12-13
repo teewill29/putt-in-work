@@ -1,0 +1,120 @@
+name: Build
+
+# Linux tests on every code push. The macOS build (expensive on a private repo) runs on
+# main, on version tags, on manual runs, and on other branches only when the head commit
+# message contains [mac].
+on:
+  push:
+    branches: [main, "claude/**"]
+    tags: ["v*"]
+    paths:
+      - "App/**"
+      - "Bridge/**"
+      - "Packages/**"
+      - "project.yml"
+      - "scripts/**"
+      - ".github/workflows/build.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test-linux:
+    name: PuttCore tests (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.0-noble
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: Packages/PuttCore/.build
+          key: puttcore-linux-swift6.0-${{ hashFiles('Packages/PuttCore/Package.swift', 'Packages/PuttCore/Package.resolved') }}-${{ github.sha }}
+          restore-keys: puttcore-linux-swift6.0-${{ hashFiles('Packages/PuttCore/Package.swift', 'Packages/PuttCore/Package.resolved') }}-
+      - name: swift test
+        run: swift test --package-path Packages/PuttCore
+
+  build-mac:
+    name: Build app (macOS, x86_64)
+    needs: test-linux
+    if: >-
+      github.ref == 'refs/heads/main' ||
+      startsWith(github.ref, 'refs/tags/') ||
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.head_commit.message, '[mac]')
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      APP: build/Build/Products/Release/Putt In Work.app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          brew install xcodegen
+          xcodegen --version
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Cache SwiftPM
+        uses: actions/cache@v4
+        with:
+          path: build/SourcePackages
+          key: spm-${{ runner.os }}-${{ hashFiles('Packages/PuttCore/Package.swift', 'project.yml') }}
+
+      - name: Build (Release, x86_64, macOS 13.0)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project PuttInWork.xcodeproj \
+            -scheme PuttInWork \
+            -configuration Release \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath build \
+            ARCHS=x86_64 ONLY_ACTIVE_ARCH=NO \
+            MACOSX_DEPLOYMENT_TARGET=13.0 \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO \
+            GIT_SHA="${GITHUB_SHA::7}" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            build 2>&1 | tee build.log | grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log
+
+      - name: Sign (ad-hoc) and check
+        run: |
+          codesign --force --deep -s - "$APP"
+          codesign --verify --strict --verbose=2 "$APP"
+          BIN="$APP/Contents/MacOS/Putt In Work"
+          echo "Archs: $(lipo -archs "$BIN")"
+          lipo -archs "$BIN" | grep -qx x86_64
+          echo "Min macOS:"; otool -l "$BIN" | grep -A4 LC_BUILD_VERSION | grep minos
+          otool -l "$BIN" | grep -A4 LC_BUILD_VERSION | grep -q "minos 13.0"
+          /usr/libexec/PlistBuddy -c "Print :NSCameraUsageDescription" "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :PIWGitSHA" "$APP/Contents/Info.plist"
+
+      - name: Zip
+        run: ditto -c -k --sequesterRsrc --keepParent "$APP" PuttInWork.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PuttInWork-build${{ github.run_number }}
+          path: PuttInWork.zip
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Attach to release (tags only)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" PuttInWork.zip --title "$GITHUB_REF_NAME" --generate-notes
