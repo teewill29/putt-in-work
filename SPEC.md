@@ -1,0 +1,113 @@
+# SPEC.md
+
+## Goal
+
+Practice putting at home with feedback accurate enough to improve real-course performance. The long-term goal is a fuller golf sim. The near-term goal is a putting sim with three modes.
+
+## What gets measured
+
+| Metric | Phase | Source | Notes |
+|---|---|---|---|
+| Ball speed at launch | 1 | Ball tracking | Primary input to the sim |
+| Start direction vs. aim line | 1 | Ball tracking | Primary input to the sim |
+| Tempo (backstroke time, forward time, ratio) | 3 | Putter marker | Timing only, works fine at 30fps |
+| Putter path through impact | 3 | Putter marker | Rough at 30fps, decent at 60fps |
+| Face angle at impact (estimated) | 3 | Derived | Worked out from start direction and path. Always labeled "est." |
+| Impact location on face | Later | Not planned for v1 | Needs a side camera or much higher fps |
+
+### Accuracy targets
+
+These come from what affects makes and misses:
+
+- **Start direction: ±0.5°** (from 10 ft, 1° is about 2.1 in, roughly the cup's radius)
+- **Ball speed: ±3%** (roll distance scales with speed squared, so 3% speed is about 6% distance)
+- **Carpet validation: median stop-distance error under 6% of putt length** over 20 putts (see below)
+
+Results that miss confidence thresholds are rejected, not shown.
+
+## Input sources
+
+1. **Recorded file (most accurate).** A GoPro clip at 2.7K60 is dropped onto the app. The app finds every putt in the clip, analyzes each one, and replays them in the sim. Used for review sessions and for validating the tracker.
+2. **Live camera.** Any camera AVFoundation sees, including the GoPro in USB webcam mode (30fps) if supported. The app picks the highest frame rate the camera offers. Used for live play.
+3. **iPhone tracker (Phase 6, on hold).** A small iPhone app runs the same `PuttCore` tracking at 240fps and sends shot data to the Mac over the local network.
+
+All sources feed the same pipeline through a `FrameSource` protocol that yields `Frame { pixelBuffer, timestampSec }`. The iPhone tracker sends finished shots instead of frames.
+
+## Screens
+
+Two windows: the **TV window** (fullscreen on the external display) shows Play and the shot card. The **control window** on the Mac's screen holds everything else.
+
+- **Setup:** pick a camera or file, load lens calibration, place markers, enter measured marker spacing.
+- **Test screen:** live overlay of detected markers, ball outline, mat grid, real fps, dropped frames, px per inch. A "roll a ball" check shows speed and direction for each roll.
+- **Play:** the sim view (big), with a small camera preview corner and a shot card (speed, start line, result).
+- **Stats:** history, trends, CSV export.
+- **Settings:** stimp, units, green, controls.
+
+## Shot detection (live and file)
+
+State machine:
+
+`IDLE → BALL_READY → STROKE → TRACKING → RESULT → (ball removed / new ball placed) → BALL_READY`
+
+- **BALL_READY:** a ball sits still in the address zone for 0.5 s.
+- **STROKE:** motion near the ball (putter). Start recording putter frames.
+- **TRACKING:** the ball has moved more than 1 cm from address. Track until it leaves the zone or 1.5 s passes.
+- **RESULT:** fit, check confidence, simulate, show.
+
+## Aim
+
+The mat's target line (defined by the markers) is "straight." On screen, the golfer sets the aim direction on the virtual green (arrow keys / clicker). A putt that starts 0.4° right of the mat line starts 0.4° right of the on-screen aim.
+
+## Modes
+
+### 1. Distance drill (Phase 1)
+
+- Flat green by default, stimp selectable (8–13, default 10).
+- Target distance: fixed, random within a range, or ladder (3, 6, 9... ft).
+- Feedback per putt: where it stopped, distance error (long/short), start line error, made/missed if a cup is shown.
+- Session stats: average leave distance, % inside 3 ft, speed consistency (standard deviation), start line dispersion.
+- **Gate drill:** virtual gate a few feet out; shows start line hits.
+
+### 2. 18 holes, random spots (Phase 2)
+
+- A course is 18 greens. Each hole places the ball at a random spot within a distance band (e.g. 8–45 ft, configurable).
+- Hole out in as few strokes as possible. Scorecard vs. "par 2" per hole.
+- After a putt stops, the next putt starts from where the ball stopped, with the aim reset toward the cup.
+- Green reading aids: slope arrows / heat map, toggleable. Off = honest practice.
+- Courses come from:
+  - The procedural generator (Phase 2)
+  - JSON files the owner uploads (Phase 2, format in `PHYSICS.md`)
+  - A green editor (Phase 5)
+- Real course green contours aren't publicly available in general, so uploaded courses will be generated or hand-made.
+
+### 3. Mini golf (Phase 4)
+
+- 2D holes with walls, bumpers, ramps (height map), and later moving obstacles.
+- Bank shots use wall physics in `PHYSICS.md`.
+- Holes defined in JSON. Ships with a 9-hole starter course.
+
+## Carpet validation mode (Phase 1, required)
+
+This is how we prove the numbers are right.
+
+1. Set the sim surface to "carpet."
+2. Golfer hits 10 putts of different lengths and measures where each ball actually stopped (tape measure from the ball's start spot), entering each distance.
+3. The app fits the carpet's rolling resistance from those putts (see `PHYSICS.md`), then the golfer hits 20 more putts and enters their real stop distances.
+4. The app compares predicted vs. real stop distance and reports median and worst error.
+5. Pass = median error under 6% of putt length. If it fails, the report shows whether the error looks like a speed bias (consistent long/short), noise (scatter), or direction (lateral miss).
+
+Optional gold-standard check: take the rig to a practice green with a known stimp and repeat the test.
+
+## Phases
+
+- **Phase 0, setup and truth tools:** `PuttCore` package (Linux-tested), GitHub Actions macOS build + `install.sh`, OpenCV bridge, `FrameSource` for files and live camera, in-app lens calibration, marker detection, mat pose, test screen with overlay and fps readout, synthetic fixture generator.
+- **Phase 1, ball tracking + distance drill:** ball detection, sub-pixel center, trajectory fit, confidence gating, shot state machine, flat-green physics, distance drill, carpet validation mode, session storage.
+- **Phase 2, greens + 18 holes:** slope physics, cup capture, green format, procedural generator, 18-hole mode, scorecard, green reading overlay.
+- **Phase 3, putter metrics:** putter marker tracking, tempo, path, estimated face angle, stroke stats.
+- **Phase 4, mini golf:** walls, bumpers, ramps, starter course.
+- **Phase 5, polish:** green editor, course import/export, nicer visuals, sound.
+- **Phase 6, iPhone tracker (on hold):** iPhone app reusing `PuttCore` at 240fps, sending shots to the Mac over Bonjour. Blocked for now: installing a custom app on an iPhone without Xcode needs a third-party sideloading tool, which may not run on the owner's macOS. Revisit later. Until then, a faster USB camera is the frame rate upgrade.
+
+## Out of scope for now
+
+Full swing, ball flight, App Store distribution, multiplayer, accounts, cloud sync.
