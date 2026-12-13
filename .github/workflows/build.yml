@@ -109,7 +109,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: PuttInWork-build${{ github.run_number }}
-          path: PuttInWork.zip
+          path: |
+            PuttInWork.zip
+            scripts/install.sh
           retention-days: 30
           if-no-files-found: error
 
