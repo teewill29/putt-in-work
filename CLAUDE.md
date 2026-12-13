@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+The app is called **Putt In Work**. Bundle: `Putt In Work.app`. Code identifiers and the zip use `PuttInWork` (no spaces).
+
 Read this, then `SPEC.md`, `TRACKING.md` and `PHYSICS.md` before writing code. If something in those docs is wrong or can't work on the owner's macOS version, say so and propose a fix. Don't silently work around it.
 
 ## What this is
@@ -58,13 +60,13 @@ fixtures/                # small synthetic + real clips with expected results
 1. Run `swift test` for `PuttCore` on Linux (cheap). Stop if it fails.
 2. On a macOS runner: install XcodeGen, generate the project, build Release with `MACOSX_DEPLOYMENT_TARGET` set to his version and a universal binary unless his Mac's chip is known.
 3. Ad-hoc sign (`codesign --force --deep -s -`). Info.plist needs `NSCameraUsageDescription`.
-4. Zip `PuttingSim.app` and upload it as a workflow artifact. On version tags, attach it to a GitHub Release too.
+4. Zip `Putt In Work.app` and upload it as a workflow artifact. On version tags, attach it to a GitHub Release too.
 5. Cache OpenCV and SwiftPM builds so macOS runs stay short. macOS minutes are expensive on private repos. Only run the macOS job when app code or `PuttCore` changed.
 
 **`scripts/install.sh` (owner runs it on his Mac):**
 1. Take the downloaded zip (or fetch the latest release with `curl` if the repo is public).
-2. Unzip, remove the quarantine flag (`xattr -cr PuttingSim.app`) so Gatekeeper doesn't block an unsigned app.
-3. Replace `/Applications/PuttingSim.app` and launch it.
+2. Unzip, remove the quarantine flag (`xattr -cr "Putt In Work.app"`) so Gatekeeper doesn't block an unsigned app.
+3. Replace `/Applications/Putt In Work.app` and launch it.
 
 macOS ties camera permission to the app's signature, so the camera prompt may come back after each new build. That's expected. Click Allow.
 

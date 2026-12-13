@@ -1,4 +1,4 @@
-# Putting Sim (working title)
+# Putt In Work
 
 A native macOS putting practice simulator. A camera mounted overhead watches a real golf ball on a carpet or mat. The app measures ball speed and start direction (and later putter tempo and path), then simulates the putt on a virtual green and shows the result on a TV.
 
@@ -17,11 +17,11 @@ Built with Claude Code on the web. GitHub Actions builds the Mac app, so nothing
 ## How builds work
 
 1. Claude Code (web) pushes code to this repo.
-2. GitHub Actions runs the tests, builds `PuttingSim.app` on a GitHub Mac, and uploads it as a zip.
+2. GitHub Actions runs the tests, builds `Putt In Work.app` on a GitHub Mac, and uploads it as a zip.
 3. On my Mac: download the zip from the latest workflow run (Actions tab) or Release, then run:
 
 ```
-bash scripts/install.sh ~/Downloads/PuttingSim.zip
+bash scripts/install.sh ~/Downloads/PuttInWork.zip
 ```
 
 That unzips it, clears the "downloaded from the internet" block, replaces the copy in `/Applications` and launches it. The camera permission prompt may show up again after each new build. Click Allow.
