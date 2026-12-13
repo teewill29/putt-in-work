@@ -235,6 +235,57 @@ int main() {
         }
     }
 
+    // Tablet-sized board under the iPhone: 1920x1080, squares ~18 px. The quick detector must
+    // still find it (full-resolution fallback) and the accurate one must be sub-pixel.
+    {
+        const Lens phone{piw::LensModel::standard, cv::Matx33d(1400, 0, 960.5, 0, 1400, 539.5, 0, 0, 1), {0.1, -0.2, 0, 0, 0.1}};
+        const int W = 1920, H = 1080;
+        const cv::Vec3d center((kCols - 1) * kSq / 2, (kRows - 1) * kSq / 2, 0);
+        std::vector<cv::Point3d> board;
+        for (int y = 0; y < kRows; ++y)
+            for (int x = 0; x < kCols; ++x) board.emplace_back(x * kSq, y * kSq, 0);
+        int quickOK = 0, accurateOK = 0;
+        double worst = 0, sum = 0, quickMs = 0, accurateMs = 0;
+        size_t count = 0;
+        for (int k = 0; k < 4; ++k) {
+            const cv::Vec3d rvec(0.25 * (k % 2), -0.2 * (k / 2), 0.3 * k);
+            cv::Matx33d R;
+            cv::Rodrigues(rvec, R);
+            const cv::Vec3d tvec = cv::Vec3d(0.3 * (k - 1.5), 0.15 * (k % 2), 1.94) - R * center;
+            const cv::Mat img = render(phone, rvec, tvec, W, H);
+            std::vector<float> q, a;
+            auto t0 = cv::getTickCount();
+            if (piw::findChessboard(img.data, W, H, size_t(W), kCols, kRows, q, true)) ++quickOK;
+            auto t1 = cv::getTickCount();
+            const bool ok = piw::findChessboard(img.data, W, H, size_t(W), kCols, kRows, a, false);
+            auto t2 = cv::getTickCount();
+            quickMs += double(t1 - t0) / cv::getTickFrequency() * 1000 / 4;
+            accurateMs += double(t2 - t1) / cv::getTickFrequency() * 1000 / 4;
+            if (!ok) continue;
+            ++accurateOK;
+            std::vector<cv::Point2d> e;
+            project(phone, board, rvec, tvec, e);
+            double f = 0, rv = 0, fs = 0, rs = 0;
+            const size_t n = e.size();
+            for (size_t i = 0; i < n; ++i) {
+                const double ef = std::hypot(a[2 * i] - e[i].x, a[2 * i + 1] - e[i].y);
+                const double er = std::hypot(a[2 * i] - e[n - 1 - i].x, a[2 * i + 1] - e[n - 1 - i].y);
+                f = std::max(f, ef);
+                rv = std::max(rv, er);
+                fs += ef;
+                rs += er;
+            }
+            worst = std::max(worst, std::min(f, rv));
+            sum += std::min(fs, rs);
+            count += n;
+        }
+        std::printf("small board 1920x1080: quick %d/4 (%.0f ms), accurate %d/4 (%.0f ms), corner error mean %.3f worst %.3f px\n",
+                    quickOK, quickMs, accurateOK, accurateMs, sum / double(count), worst);
+        CHECK(quickOK == 4 && accurateOK == 4);
+        CHECK(sum / double(count) < 0.15);
+        CHECK(worst < 0.8);
+    }
+
     std::vector<float> none;
     cv::Mat blank(200, 300, CV_8UC1, cv::Scalar(128));
     CHECK(!piw::findChessboard(blank.data, 300, 200, 300, kCols, kRows, none));

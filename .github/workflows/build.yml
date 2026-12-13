@@ -158,6 +158,7 @@ jobs:
           path: |
             PuttInWork.zip
             scripts/install.sh
+            calibration/*.png
           retention-days: 30
           if-no-files-found: error
 

@@ -16,11 +16,12 @@ Wide lenses are distorted. Without correction, straight lines bend and measured 
 
 **Procedure (owner does this once, no printer needed):**
 1. Mount the camera exactly as for putting (iPhone 15 via Continuity Camera, landscape, Center Stage off), TV connected.
-2. Control window › **Lens calibration** › pick the camera › **Start lens calibration**. A 9×6 checkerboard (10×7 squares) fills the MacBook's screen; the camera feed, the detected corners and a coverage grid go to the TV.
-3. Screen brightness up, no overhead glare on the screen. Hold the laptop under the camera, roughly at mat height (the board must stay in focus), and move and tilt it so the board reaches every edge and corner of the picture. Hold still for each view until the click. Red grid cells still need views.
-4. Press Return once the TV says ready (≥ 15 views, ≥ 85 % coverage; 40 views max). Esc cancels, R starts over.
+2. The checkerboard (9×6 inner corners, 10×7 squares, white margin) goes on a **tablet** (default: `calibration/checkerboard-9x6-4x3.png` or `-16x10.png` from the build download, opened full screen, brightness up, auto-rotate off) or on the **MacBook's own screen** (only if the laptop can reach the mat while still driving the TV).
+3. Control window › **Lens calibration** › pick the camera and where the board is › **Start lens calibration**. The camera feed, detected corners and a coverage grid fill the TV.
+4. No glare on the screen. Hold the board flat under the camera, a little above the mat (bigger squares, still in focus), and move and tilt it so it reaches every edge and corner of the picture. Hold still for each view until the click. Red grid cells still need views.
+5. Press Return (or the clicker) once the TV says ready (≥ 15 views, ≥ 85 % coverage; 40 views max). Esc cancels, R starts over.
 
-The screen is flatter than a taped print and its square size comes from the display's reported size. Square size only affects the board's pose, not the lens, so it needn't be exact.
+A screen is flatter than a taped print. Square size only affects each view's board pose, not the lens, so it needn't be known: the Mac screen's comes from its reported size, a tablet's is recorded as a nominal 20 mm.
 
 **Calibration requirements (in-app, OpenCV via the bridge):**
 - Live: a quick half-resolution detector tracks the board; a view is taken only after the board has been still for 0.4 s and differs from every view already taken (or reaches a new coverage cell). Taken views are re-detected at full resolution with sub-pixel accuracy (`findChessboardCornersSB`).

@@ -109,7 +109,7 @@ final class CalibrationSession: ObservableObject {
             if let c, c.views.count >= 5 {
                 result = Self.fit(c, board: board, fisheye: fisheye, cameraName: name, cameraID: id)
             } else {
-                result = .failure(PuttError("Not enough views yet. Keep moving the laptop around."))
+                result = .failure(PuttError("Not enough views yet. Keep moving the board around."))
             }
             Task { @MainActor in self?.finish(result) }
         }

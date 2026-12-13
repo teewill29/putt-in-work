@@ -13,9 +13,9 @@ final class LensCalibrationPanelModel: ObservableObject {
         saved = CalibrationStore.all(cameraID: cameraID).sorted { $0.createdAt > $1.createdAt }
     }
 
-    func start(cameraID: String, fisheye: Bool) {
+    func start(cameraID: String, fisheye: Bool, board: CalibrationController.BoardSource) {
         guard controller == nil else { return }
-        controller = CalibrationController.start(cameraID: cameraID, fisheye: fisheye) { [weak self] in
+        controller = CalibrationController.start(cameraID: cameraID, fisheye: fisheye, board: board) { [weak self] in
             guard let self else { return }
             if case .done(let summary, _, let file) = self.controller?.session.phase {
                 self.message = "Saved \(file)\n\(summary)"
@@ -43,15 +43,27 @@ struct LensCalibrationPanel: View {
     @StateObject private var model = LensCalibrationPanelModel()
     @State private var selectedCamera = ""
     @State private var fisheye = false
+    @State private var onTablet = true
 
     var body: some View {
         GroupBox("Lens calibration") {
             VStack(alignment: .leading, spacing: 10) {
-                Text("""
+                Picker("Checkerboard on", selection: $onTablet) {
+                    Text("A tablet (image from the download's calibration folder)").tag(true)
+                    Text("This Mac's screen").tag(false)
+                }
+                .pickerStyle(.radioGroup)
+                Text(onTablet ? """
+                Open the checkerboard image full screen on the tablet, brightness up, auto-rotate off. \
+                Progress shows on the TV (or this screen if there's no TV). Hold the tablet flat under \
+                the camera, a little above the mat, then move and tilt it so the board reaches every \
+                edge and corner of the picture. Hold still until the click for each view. Return on \
+                this Mac (or the clicker) calibrates, Esc cancels.
+                """ : """
                 The checkerboard fills this Mac's screen; the camera feed and progress go to the TV. \
-                Turn screen brightness up and avoid glare. Hold the laptop flat under the camera, then \
-                move and tilt it so the board reaches every edge and corner of the picture. Hold still \
-                until you hear the click for each view. Return calibrates, Esc cancels.
+                Brightness up, avoid glare. Hold the laptop flat under the camera, then move and tilt \
+                it so the board reaches every edge and corner of the picture. Hold still until the \
+                click for each view. Return calibrates, Esc cancels.
                 """)
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
@@ -62,11 +74,11 @@ struct LensCalibrationPanel: View {
                     .frame(maxWidth: 360)
                     Toggle("Fisheye lens model", isOn: $fisheye)
                         .help("Only for very wide (action-camera) lenses. Leave off for the iPhone.")
-                    Button("Start lens calibration") { model.start(cameraID: selectedCamera, fisheye: fisheye) }
+                    Button("Start lens calibration") { model.start(cameraID: selectedCamera, fisheye: fisheye, board: onTablet ? .otherScreen : .macScreen) }
                         .disabled(selectedCamera.isEmpty || cameras.status != .authorized || model.running)
                     Spacer()
                 }
-                if Displays.external == nil {
+                if Displays.external == nil && !onTablet {
                     Text("No TV connected: progress will only be shown in small text on the board screen.")
                         .font(.callout).foregroundStyle(.orange)
                 }

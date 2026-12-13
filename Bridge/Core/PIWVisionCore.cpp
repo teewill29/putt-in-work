@@ -64,15 +64,21 @@ bool findChessboard(const uint8_t* luma, int width, int height, size_t bytesPerR
     const cv::Mat image(height, width, CV_8UC1, const_cast<uint8_t*>(luma), bytesPerRow);
     std::vector<cv::Point2f> corners;
     bool found = false;
-    // Quick mode (live preview): half resolution, single pass. Half-res pixel i covers full-res
-    // pixels 2i and 2i+1, so its center maps to 2i + 0.5.
-    const bool half = quick && width >= 1000;
+    // Quick mode (live preview): half resolution, single pass, then full resolution if the board
+    // is too small to find at half. Half-res pixel i covers full-res pixels 2i and 2i+1, so its
+    // center maps to 2i + 0.5.
+    bool half = quick && width >= 1000;
     try {
         if (half) {
             cv::Mat small;
             cv::resize(image, small, cv::Size(width / 2, height / 2), 0, 0, cv::INTER_AREA);
             found = cv::findChessboardCornersSB(small, cv::Size(cols, rows), corners, cv::CALIB_CB_NORMALIZE_IMAGE);
-        } else {
+        }
+        if (half && !found) {
+            // Small board (e.g. on a tablet): squares too few pixels at half resolution.
+            half = false;
+            found = cv::findChessboardCornersSB(image, cv::Size(cols, rows), corners, cv::CALIB_CB_NORMALIZE_IMAGE);
+        } else if (!half) {
             const int flags = quick ? cv::CALIB_CB_NORMALIZE_IMAGE
                                     : cv::CALIB_CB_NORMALIZE_IMAGE | cv::CALIB_CB_EXHAUSTIVE | cv::CALIB_CB_ACCURACY;
             found = cv::findChessboardCornersSB(image, cv::Size(cols, rows), corners, flags);

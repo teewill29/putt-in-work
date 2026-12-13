@@ -88,15 +88,36 @@ final class CalibrationController {
     private var captionTimer: Timer?
     private let onClose: () -> Void
 
-    static func start(cameraID: String, fisheye: Bool, onClose: @escaping () -> Void) -> CalibrationController? {
-        let boardScreen = Displays.builtIn ?? NSScreen.main ?? NSScreen.screens.first
-        guard let boardScreen else { return nil }
-        let layout = ScreenBoardLayout(screen: boardScreen)
-        guard let session = CalibrationSession(cameraID: cameraID, board: .standard(squareSizeM: layout.squareSizeM),
-                                               fisheye: fisheye) else { return nil }
-        let c = CalibrationController(session: session, onClose: onClose)
-        c.open(boardScreen: boardScreen, layout: layout)
-        return c
+    /// Where the checkerboard is shown.
+    enum BoardSource {
+        /// Drawn full screen on the Mac's built-in display; progress on the TV.
+        case macScreen
+        /// An image on a tablet (or any other flat screen) held under the camera. The Mac stays
+        /// put; progress fills the TV, or the Mac's screen if there's no TV.
+        case otherScreen
+    }
+
+    static func start(cameraID: String, fisheye: Bool, board: BoardSource,
+                      onClose: @escaping () -> Void) -> CalibrationController? {
+        switch board {
+        case .macScreen:
+            guard let boardScreen = Displays.builtIn ?? NSScreen.main ?? NSScreen.screens.first else { return nil }
+            let layout = ScreenBoardLayout(screen: boardScreen)
+            guard let session = CalibrationSession(cameraID: cameraID, board: .standard(squareSizeM: layout.squareSizeM),
+                                                   fisheye: fisheye) else { return nil }
+            let c = CalibrationController(session: session, onClose: onClose)
+            c.open(boardScreen: boardScreen, layout: layout)
+            return c
+        case .otherScreen:
+            guard let screen = Displays.external ?? Displays.builtIn ?? NSScreen.main else { return nil }
+            // The square size on a tablet isn't known. It only affects each view's board pose,
+            // never the lens, so a nominal value is recorded.
+            guard let session = CalibrationSession(cameraID: cameraID, board: .standard(squareSizeM: 0.02),
+                                                   fisheye: fisheye) else { return nil }
+            let c = CalibrationController(session: session, onClose: onClose)
+            c.openFeedbackOnly(on: screen)
+            return c
+        }
     }
 
     private init(session: CalibrationSession, onClose: @escaping () -> Void) {
@@ -115,11 +136,22 @@ final class CalibrationController {
         let v = CheckerboardView(frame: NSRect(origin: .zero, size: boardScreen.frame.size), layout: layout)
         w.contentView = v
         w.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
         boardWindow = w
         boardView = v
         NSCursor.hide()
+        begin()
+    }
 
+    private func openFeedbackOnly(on screen: NSScreen) {
+        let w = FullScreenWindow.make(screen: screen)
+        w.contentView = NSHostingView(rootView: CalibrationTVView(session: session))
+        w.makeKeyAndOrderFront(nil)
+        tvWindow = w
+        begin()
+    }
+
+    private func begin() {
+        NSApp.activate(ignoringOtherApps: true)
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             guard let self else { return e }
             return self.handle(e) ? nil : e
@@ -147,6 +179,7 @@ final class CalibrationController {
     }
 
     private func updateCaption() {
+        guard boardView != nil else { return }
         let s = session.snapshot
         let base = "Lens calibration · \(s.viewCount) views · coverage \(Int((coverage(s) * 100).rounded()))% · Return = calibrate · Esc = cancel · R = start over"
         switch session.phase {
@@ -166,7 +199,7 @@ final class CalibrationController {
         captionTimer?.invalidate()
         if let m = keyMonitor { NSEvent.removeMonitor(m) }
         keyMonitor = nil
-        NSCursor.unhide()
+        if boardView != nil { NSCursor.unhide() }
         boardWindow?.orderOut(nil)
         tvWindow?.orderOut(nil)
         boardWindow = nil
@@ -233,7 +266,7 @@ struct CalibrationTVView: View {
         case .capture: return "Got it."
         case .alreadyHave:
             return ready ? "Got this one. Ready: press Return, or add views in red areas."
-                : "Got this one. Move or tilt the laptop, toward the red areas."
+                : "Got this one. Move or tilt the board, toward the red areas."
         case .full: return "Enough views. Press Return to calibrate."
         }
     }
