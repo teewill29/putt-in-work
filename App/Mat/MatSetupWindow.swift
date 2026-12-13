@@ -9,6 +9,8 @@ import SwiftUI
 final class MatSetupSession: ObservableObject {
     enum Phase: Equatable {
         case starting
+        /// Camera view only, for placing the crosses (no distances yet).
+        case placing
         case clicking
         case measuring
         case solved
@@ -24,7 +26,8 @@ final class MatSetupSession: ObservableObject {
     @Published private(set) var result: MatCalibration?
     @Published private(set) var cameraLine = ""
 
-    let layout: MarkerLayout
+    /// Nil: camera view only, for placing the crosses.
+    let layout: MarkerLayout?
     let source: LiveFrameSource
     private let grabber = MatFrameGrabber()
     private let cameraID: String
@@ -33,8 +36,9 @@ final class MatSetupSession: ObservableObject {
 
     static let count = MatCalibration.labels.count
 
-    init?(cameraID: String, layout: MarkerLayout) {
-        guard let device = AVCaptureDevice(uniqueID: cameraID), layout.positions.count == Self.count else { return nil }
+    init?(cameraID: String, layout: MarkerLayout?) {
+        guard let device = AVCaptureDevice(uniqueID: cameraID) else { return nil }
+        if let layout, layout.positions.count != Self.count { return nil }
         self.cameraID = cameraID
         cameraName = device.localizedName
         self.layout = layout
@@ -68,6 +72,12 @@ final class MatSetupSession: ObservableObject {
         preview = cg
         imageSize = CGSize(width: w, height: h)
         guard phase == .starting else { return }
+        if layout == nil {
+            phase = .placing
+            message = "Put each cross inside its yellow box: the whole cross on black blanket, nothing else of the room in the picture. "
+                + "A → B is the putting direction. Then measure the 10 distances and type them in."
+            return
+        }
         guard let cal = CalibrationStore.load(cameraID: cameraID, width: w, height: h), cal.isUsable else {
             phase = .failed("No usable lens calibration for this camera at \(w)×\(h). Do the lens calibration first.")
             return
@@ -109,7 +119,7 @@ final class MatSetupSession: ObservableObject {
     }
 
     private func solve(note: String) {
-        guard let lens else { return }
+        guard let lens, let layout else { return }
         switch MatCalibration.solve(layout: layout, crossesPx: crosses, lens: lens.intrinsics, lensCreatedAt: lens.createdAt,
                                     cameraID: cameraID, cameraName: cameraName, createdAt: Date()) {
         case .failure(let e):
@@ -169,7 +179,7 @@ final class MatSetupController {
     private let onClose: () -> Void
     private var closed = false
 
-    static func start(cameraID: String, layout: MarkerLayout, onClose: @escaping () -> Void) -> MatSetupController? {
+    static func start(cameraID: String, layout: MarkerLayout?, onClose: @escaping () -> Void) -> MatSetupController? {
         guard let session = MatSetupSession(cameraID: cameraID, layout: layout) else { return nil }
         let c = MatSetupController(session: session, onClose: onClose)
         c.open()
@@ -265,6 +275,7 @@ struct MatSetupView: View {
     private var headline: String {
         switch session.phase {
         case .starting: return "Opening the camera…"
+        case .placing: return "Camera view: place the crosses"
         case .clicking, .measuring: return "Click cross \(session.nextLabel ?? "")"
         case .solved: return session.result?.quality.usable == true ? "Mat solved: Return to save" : "Doesn't fit: check and redo"
         case .saved: return "Mat saved"
@@ -313,11 +324,12 @@ struct MatSetupView: View {
     private func draw(_ ctx: inout GraphicsContext, scale s: CGFloat, size: CGSize) {
         let found = session.crosses
         // Suggested spots for the crosses still to place.
+        let placing = session.phase == .placing
         for (i, z) in Self.zones.enumerated() where i >= found.count {
             let c = CGPoint(x: z.x * size.width, y: z.y * size.height)
             let r: CGFloat = size.width * 0.05
             let rect = CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)
-            ctx.stroke(Path(roundedRect: rect, cornerRadius: 8), with: .color(.yellow.opacity(i == found.count ? 0.9 : 0.35)),
+            ctx.stroke(Path(roundedRect: rect, cornerRadius: 8), with: .color(.yellow.opacity(placing || i == found.count ? 0.9 : 0.35)),
                        style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
             ctx.draw(Text(MatCalibration.labels[i]).font(.system(size: 22, weight: .bold)).foregroundColor(.yellow.opacity(0.8)),
                      at: CGPoint(x: rect.minX + 14, y: rect.minY + 16))

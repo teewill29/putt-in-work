@@ -79,6 +79,16 @@ final class MatSetupPanelModel: ObservableObject {
         }
     }
 
+    /// The camera picture with the suggested cross positions, before any distances exist.
+    func showCamera(cameraID: String) {
+        guard controller == nil, !running else { return }
+        controller = MatSetupController.start(cameraID: cameraID, layout: nil) { [weak self] in
+            self?.controller = nil
+            self?.running = false
+        }
+        if controller == nil { message = "Couldn't open the camera." } else { running = true; message = "" }
+    }
+
     /// Start-of-session check: finds the crosses where the saved mat says and re-fits the pose
     /// if the camera moved a little.
     func check(cameraID: String) {
@@ -156,6 +166,7 @@ struct MatSetupPanel: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("""
                 Do this once after the camera, blanket and crosses are in place (see calibration/tape-cross-setup.png). \
+                "Show camera" shows the picture for placing them. \
                 Type the 10 center-to-center distances, then click each cross in the camera picture: A, B, C, D, E. \
                 A → B is the putting direction. Each session, "Check mat" confirms nothing moved.
                 """)
@@ -183,6 +194,8 @@ struct MatSetupPanel: View {
                         ForEach(cameras.cameras) { Text($0.name).tag($0.id) }
                     }
                     .frame(maxWidth: 360)
+                    Button("Show camera") { model.showCamera(cameraID: selectedCamera) }
+                        .disabled(selectedCamera.isEmpty || cameras.status != .authorized || model.running)
                     Button("Click the crosses…") { model.start(cameraID: selectedCamera) }
                         .disabled(!ok || selectedCamera.isEmpty || cameras.status != .authorized || model.running)
                     Button("Check mat") { model.check(cameraID: selectedCamera) }
