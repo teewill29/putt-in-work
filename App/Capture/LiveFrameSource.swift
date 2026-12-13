@@ -36,6 +36,23 @@ final class LiveFrameSource: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
         super.init()
     }
 
+    /// For a preview layer on the TV. Don't reconfigure it from outside.
+    var captureSession: AVCaptureSession { session }
+
+    /// Locks focus where it is now, if the camera allows it (focus breathing changes the lens
+    /// slightly). Returns whether focus is locked.
+    func lockFocus() -> Bool {
+        guard device.isFocusModeSupported(.locked) else { return false }
+        do {
+            try device.lockForConfiguration()
+            device.focusMode = .locked
+            device.unlockForConfiguration()
+            return true
+        } catch {
+            return false
+        }
+    }
+
     /// Keep late frames (queue them) instead of discarding. TRACKING.md §4: off while tracking.
     var discardsLateFrames: Bool {
         get { output.alwaysDiscardsLateVideoFrames }

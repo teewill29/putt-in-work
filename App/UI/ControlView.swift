@@ -67,6 +67,8 @@ struct ControlView: View {
 
                 SourceCheckView(cameras: cameras)
 
+                LensCalibrationPanel(cameras: cameras)
+
                 GroupBox("Displays") {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(Array(screens.enumerated()), id: \.offset) { index, screen in

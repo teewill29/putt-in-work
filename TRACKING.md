@@ -14,16 +14,22 @@ How the camera turns a putt into numbers. Accuracy targets are in `SPEC.md`: sta
 
 Wide lenses are distorted. Without correction, straight lines bend and measured speed and direction drift across the frame.
 
-**Procedure (owner does this once):**
-1. Print a checkerboard (9×6 inner corners, 25 mm squares) and tape it flat to a stiff board. Measure a square with a ruler to confirm print scale.
-2. Record a 30-second video in the exact mode used for putting (currently the iPhone Continuity Camera at 1080p; a recorded-clip mode gets its own calibration). Move the board through the whole frame, including corners and edges, at different tilts.
-3. Drop the video onto the app's **Lens Calibration** screen.
+**Procedure (owner does this once, no printer needed):**
+1. Mount the camera exactly as for putting (iPhone 15 via Continuity Camera, landscape, Center Stage off), TV connected.
+2. Control window › **Lens calibration** › pick the camera › **Start lens calibration**. A 9×6 checkerboard (10×7 squares) fills the MacBook's screen; the camera feed, the detected corners and a coverage grid go to the TV.
+3. Screen brightness up, no overhead glare on the screen. Hold the laptop under the camera, roughly at mat height (the board must stay in focus), and move and tilt it so the board reaches every edge and corner of the picture. Hold still for each view until the click. Red grid cells still need views.
+4. Press Return once the TV says ready (≥ 15 views, ≥ 85 % coverage; 40 views max). Esc cancels, R starts over.
+
+The screen is flatter than a taped print and its square size comes from the display's reported size. Square size only affects the board's pose, not the lens, so it needn't be exact.
 
 **Calibration requirements (in-app, OpenCV via the bridge):**
-- Pull ~40 sharp frames spread across the clip, detect corners with sub-pixel refinement.
-- Use the `cv2.fisheye` model for Wide lens footage and the standard model for Linear.
-- Output `{ model, width, height, K, D, rmsPx }`. Target `rmsPx < 0.5`. Warn above 1.0.
-- Webcam mode and recorded mode get separate files. They crop differently.
+- Live: a quick half-resolution detector tracks the board; a view is taken only after the board has been still for 0.4 s and differs from every view already taken (or reaches a new coverage cell). Taken views are re-detected at full resolution with sub-pixel accuracy (`findChessboardCornersSB`).
+- Standard model for the iPhone; `cv::fisheye` only for very wide (action-camera) lenses (a toggle).
+- Views with a per-view error over 3× the median (and over 0.5 px) are dropped once and the fit is redone (at most 20 % of the views).
+- Output `{ model, width, height, K, D, rmsPx, perViewRmsPx, coverage, views }` as JSON in `~/Library/Application Support/Putt In Work/`, one file per camera + resolution. Target `rmsPx < 0.5`. Warn above 1.0; above that the result is refused.
+- Focus is locked during calibration if the camera allows it (focus changes the lens slightly). The Continuity Camera may not allow it; the result says which.
+- Distortion is only known where the board went: the coverage grid matters as much as the error.
+- Linux accuracy test (`Bridge/LinuxSmoke/calib_smoke.cpp`): boards rendered through known lenses must be recovered to within 0.3 px (standard lens) of the true lens after the per-session marker homography, everywhere the board was seen.
 
 The app undistorts **points** (marker corners, ball centers), not whole frames. That's cheaper and more precise.
 
