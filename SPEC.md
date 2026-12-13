@@ -96,7 +96,9 @@ This is how we prove the numbers are right.
 4. The app compares predicted vs. real stop distance and reports median and worst error.
 5. Pass = median error under 6% of putt length. If it fails, the report shows whether the error looks like a speed bias (consistent long/short), noise (scatter), or direction (lateral miss).
 
-Optional gold-standard check: take the rig to a practice green with a known stimp and repeat the test.
+**Scope:** this proves the app predicts *carpet* roll. Converting a carpet launch speed to green distance assumes the ball skids the same way on carpet as on grass, which carpet validation can't check. Green results are labeled "unvalidated" until the practice-green check below passes.
+
+Recommended gold-standard check: take the rig to a practice green with a known stimp and repeat the test.
 
 ## Phases
 

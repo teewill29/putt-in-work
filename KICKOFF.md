@@ -11,7 +11,7 @@ Read `CLAUDE.md`, `SPEC.md`, `TRACKING.md` and `PHYSICS.md` in full before doing
 
 We're building Phase 0 and then Phase 1 of a native macOS putting simulator. Measurement accuracy is the top priority: I'm using this to get better at real putting.
 
-**My Mac:** macOS ______, chip ______. I can't install Xcode and can't update macOS. Builds have to happen in GitHub Actions, and I install the built app with `scripts/install.sh`, same as my Logic plugins.
+**My Mac:** macOS 13.7.1 Ventura, chip Intel (dual-core i5, 2017 MacBook Pro). I can't install Xcode and can't update macOS. Builds have to happen in GitHub Actions, and I install the built app with `scripts/install.sh`, same as my Logic plugins.
 
 **My setup:** a borrowed base-model GoPro HERO. It records 2.7K at 60fps to the SD card. Its USB webcam mode, if this model supports it, outputs 30fps. My Mac outputs over HDMI to my TV. I'm putting on carpet.
 

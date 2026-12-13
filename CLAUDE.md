@@ -14,14 +14,16 @@ It runs only on the owner's own Mac. No App Store, no notarization, no paid deve
 
 - **The owner cannot install or run Xcode,** and his Mac can't be updated past its current macOS version. Nothing in the workflow may require Xcode, Homebrew or a compiler on his Mac.
 - **All app builds happen in GitHub Actions** on GitHub's macOS runners. He downloads the built app from the workflow run (or a GitHub Release) and installs it with a script.
-- **Deployment target = his macOS version** (see `KICKOFF.md`). Only use APIs available on that version. Check every framework choice against it.
+- **Deployment target = his macOS version: macOS 13.0** (his Mac: 2017 13" MacBook Pro, Intel dual-core i5, Iris Plus 650, macOS 13.7.1 Ventura). Only use APIs available on macOS 13. Check every framework choice against it.
+- **Intel only.** Build `x86_64`, not universal. GitHub's macOS runners are Apple Silicon, so CI cross-compiles. Anything CI must *run* (smoke tests) builds for the runner's native arch.
+- **Slow CPU.** Two cores. Live tracking works on a luma crop of the tracking zone, never full frames. File analysis may run slower than real time.
 - **You work in Claude Code on the web** (a Linux environment). You can't run the Mac app. Pure Swift logic and tests run here. Everything Apple-specific is verified by the CI build and by the owner testing at home.
 
 This is the same process the owner already uses to build his Logic plugins.
 
 ## Stack
 
-- **Swift.** UI in SwiftUI if his macOS version supports what we need, otherwise AppKit. Decide after seeing his version.
+- **Swift.** Control window in SwiftUI (macOS 13 has what we need). TV window is an AppKit `NSWindow` hosting the SceneKit view, so it can go fullscreen on a chosen display.
 - **Core logic in a Swift package** (`PuttCore`) that imports only Foundation: vision math, calibration math, physics, greens, game rules. It must build and pass `swift test` **on Linux**, so tests run in your environment without spending macOS CI minutes.
 - **App target** (generated with XcodeGen in CI from `project.yml`): camera, file reading, OpenCV bridge, rendering, windows.
 - **Camera:** AVFoundation `AVCaptureSession` + `AVCaptureVideoDataOutput`. Pick the device format with the highest frame rate at ≥ 1080p. Timestamps come from each `CMSampleBuffer`'s presentation time.
@@ -56,7 +58,8 @@ fixtures/                # small synthetic + real clips with expected results
 
 ## Build, release and install
 
-**CI (`build.yml`), on push to `main` and on tags:**
+**CI (`build.yml`):** Linux tests run on every push that touches code. The macOS build runs on `main`, on tags, and on other branches only when the head commit message contains `[mac]`. Use `[mac]` only when the owner needs a new build to test.
+
 1. Run `swift test` for `PuttCore` on Linux (cheap). Stop if it fails.
 2. On a macOS runner: install XcodeGen, generate the project, build Release with `MACOSX_DEPLOYMENT_TARGET` set to his version and a universal binary unless his Mac's chip is known.
 3. Ad-hoc sign (`codesign --force --deep -s -`). Info.plist needs `NSCameraUsageDescription`.

@@ -7,6 +7,8 @@ How the camera turns a putt into numbers. Accuracy targets are in `SPEC.md`: sta
 - Camera points straight down, 3–4 ft above the surface. At that height a GoPro covers several feet, and at 1080p the ball is roughly 50–70 px across. That's plenty.
 - Tracking zone: from about 4 in behind the ball to 24 in in front of it, plus some width for putter tracking.
 - The camera must not move during a session. If marker positions drift by more than 2 px between frames, warn and pause.
+- **Orientation (rolling shutter):** mount the camera so the target line runs along the image's long (horizontal) axis. See section 4.
+- **GoPro checks before calibrating:** confirm the camera offers (a) stabilization off, (b) a Linear lens, (c) USB webcam mode. Stabilization that can't be turned off is a blocker: it warps each frame differently and no lens calibration can undo that. No Linear is fine (fisheye model). No webcam mode means recorded files only until a USB camera is added.
 
 ## 2. Lens calibration (once per camera + resolution + lens mode)
 
@@ -47,6 +49,10 @@ The app undistorts **points** (marker corners, ball centers), not whole frames. 
 - **Recorded file:** `AVAssetReader` with `AVAssetReaderTrackOutput`, reading every frame (no playback, no drops). Timestamp = each sample buffer's presentation time. Don't trust the nominal fps. Read it from the frames.
 - **Live:** `AVCaptureVideoDataOutput`. List the device's formats, pick the highest frame rate at ≥ 1080p, and lock `activeVideoMinFrameDuration`/`activeVideoMaxFrameDuration` to it. Timestamp = the sample buffer's presentation time (host clock). Count drops via `captureOutput(_:didDrop:from:)`. Set `alwaysDiscardsLateVideoFrames = false` while a shot is being tracked.
 - Show what the camera actually delivers in the test screen: format, fps, dropped frames.
+- **Rolling shutter.** GoPros and most webcams read the sensor row by row over a readout time `τ` (often 5–20 ms). A point in image row `y` was captured at `t_frame + (y / H) · τ` (`H` = image height in rows; sign depends on readout direction). The ball's path is unaffected (each center is a real position), but its timestamps are skewed. Motion along the readout direction scales measured speed by about `1 ± v·τ / H_m` (`H_m` = frame height on the mat): at 2.5 m/s, τ = 15 ms, H_m = 1 m that is ~4%, more than the whole speed budget. Motion across rows is nearly unaffected (~0.3% at a 5° start line). So:
+  1. Mount the camera with the target line along image rows (section 1).
+  2. The tracker timestamps each ball center with its row: `t = t_frame + (y / H) · τ`.
+  3. Measure `τ` per camera mode, stored with the lens calibration: film a mains-powered LED or fluorescent light up close (it flickers at 120 Hz in the US). With a fast shutter, the frame shows horizontal bands; `τ = H · (1/120) / rowsPerBandPeriod`. Until `τ` is measured, assume 0 and keep the orientation rule.
 - **Timing check (test screen):** film a phone showing a millisecond stopwatch for 10 s. The app's timestamps must agree with the stopwatch within 1%.
 
 ## 5. Ball detection
@@ -88,7 +94,7 @@ Expected point counts: at 30fps a 6.5 ft/s putt crosses 22 in in about 0.28 s, s
 
 ## 9. Test fixtures
 
-Build a fixture generator in Swift (a `PuttCore` test helper or a small command-line target in `tools/`): render synthetic overhead frames with a known camera pose and lens distortion, a ball moving at known speed and direction with deceleration, motion blur from a configurable exposure, sensor noise, a putter-shaped occluder near impact, and optional dropped frames. Each fixture ships with its true values.
+Build a fixture generator in Swift (a `PuttCore` test helper or a small command-line target in `tools/`): render synthetic overhead frames with a known camera pose and lens distortion, a ball moving at known speed and direction with deceleration, motion blur from a configurable exposure, sensor noise, a putter-shaped occluder near impact, and optional dropped frames, and a rolling-shutter readout time. Each fixture ships with its true values. The renderer must not share camera-projection code with the tracker (ray-trace the sphere independently), so a shared bug can't pass both.
 
 **Tracker tests must show**, across 30fps and 60fps fixtures at speeds 0.5–3.0 m/s: direction error ≤ 0.2° and speed error ≤ 1% on clean fixtures. That leaves headroom for the ±0.5° / ±3% real-world targets.
 
