@@ -18,6 +18,35 @@
 
 @end
 
+static NSArray<NSNumber *> *PIWNumbers(const double *v, size_t n) {
+    NSMutableArray<NSNumber *> *out = [NSMutableArray arrayWithCapacity:n];
+    for (size_t i = 0; i < n; ++i) [out addObject:@(v[i])];
+    return out;
+}
+
+@interface PIWLensCalibration ()
+- (instancetype)initWithResult:(const piw::LensCalibrationResult &)r NS_DESIGNATED_INITIALIZER;
+@end
+
+@implementation PIWLensCalibration
+
+- (instancetype)initWithResult:(const piw::LensCalibrationResult &)r {
+    if ((self = [super init])) {
+        _ok = r.ok;
+        _error = [NSString stringWithUTF8String:r.error.c_str()];
+        _fisheye = r.model == piw::LensModel::fisheye;
+        _width = r.width;
+        _height = r.height;
+        _K = PIWNumbers(r.K, 9);
+        _D = PIWNumbers(r.D.data(), r.D.size());
+        _rmsPx = r.rmsPx;
+        _perViewRmsPx = PIWNumbers(r.perViewRmsPx.data(), r.perViewRmsPx.size());
+    }
+    return self;
+}
+
+@end
+
 @implementation PIWOpenCV
 
 + (NSString *)opencvVersion {
@@ -42,6 +71,41 @@
     const auto img = piw::renderArucoMarker((int)markerID, (int)sidePx);
     if (img.empty()) return nil;
     return [NSData dataWithBytes:img.data() length:img.size()];
+}
+
++ (NSArray<NSNumber *> *)findChessboardInLuma:(const uint8_t *)luma
+                                        width:(NSInteger)width
+                                       height:(NSInteger)height
+                                  bytesPerRow:(NSInteger)bytesPerRow
+                                         cols:(NSInteger)cols
+                                         rows:(NSInteger)rows
+                                        quick:(BOOL)quick {
+    std::vector<float> xy;
+    if (!piw::findChessboard(luma, (int)width, (int)height, (size_t)bytesPerRow, (int)cols, (int)rows, xy, quick))
+        return nil;
+    NSMutableArray<NSNumber *> *out = [NSMutableArray arrayWithCapacity:xy.size()];
+    for (float v : xy) [out addObject:@(v)];
+    return out;
+}
+
++ (PIWLensCalibration *)calibrateLensWithViews:(NSArray<NSArray<NSNumber *> *> *)views
+                                          cols:(NSInteger)cols
+                                          rows:(NSInteger)rows
+                                   squareSizeM:(double)squareSizeM
+                                         width:(NSInteger)width
+                                        height:(NSInteger)height
+                                       fisheye:(BOOL)fisheye {
+    std::vector<std::vector<float>> v;
+    v.reserve(views.count);
+    for (NSArray<NSNumber *> *view in views) {
+        std::vector<float> xy;
+        xy.reserve(view.count);
+        for (NSNumber *n in view) xy.push_back(n.floatValue);
+        v.push_back(std::move(xy));
+    }
+    const auto r = piw::calibrateLens(v, (int)cols, (int)rows, squareSizeM, (int)width, (int)height,
+                                      fisheye ? piw::LensModel::fisheye : piw::LensModel::standard);
+    return [[PIWLensCalibration alloc] initWithResult:r];
 }
 
 @end

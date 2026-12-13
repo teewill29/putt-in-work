@@ -12,6 +12,20 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)init NS_UNAVAILABLE;
 @end
 
+/// Lens calibration result. K row-major 3×3. D: standard = k1 k2 p1 p2 k3, fisheye = k1..k4.
+@interface PIWLensCalibration : NSObject
+@property (nonatomic, readonly) BOOL ok;
+@property (nonatomic, readonly) NSString *error;
+@property (nonatomic, readonly) BOOL fisheye;
+@property (nonatomic, readonly) NSInteger width;
+@property (nonatomic, readonly) NSInteger height;
+@property (nonatomic, readonly) NSArray<NSNumber *> *K;
+@property (nonatomic, readonly) NSArray<NSNumber *> *D;
+@property (nonatomic, readonly) double rmsPx;
+@property (nonatomic, readonly) NSArray<NSNumber *> *perViewRmsPx;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
 @interface PIWOpenCV : NSObject
 
 /// OpenCV version linked into the app, e.g. "4.11.0".
@@ -25,6 +39,26 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Marker image (black on white, sidePx × sidePx bytes, 8-bit luma). nil for a bad id/size.
 + (nullable NSData *)markerImageWithID:(NSInteger)markerID sidePx:(NSInteger)sidePx;
+
+/// Inner corners of a `cols`×`rows` checkerboard as x, y pairs (row-major, may start from
+/// either end of the board), or nil if the whole board isn't visible. `quick` = live preview
+/// mode (coarse, fast); use quick = NO for calibration views.
++ (nullable NSArray<NSNumber *> *)findChessboardInLuma:(const uint8_t *)luma
+                                                 width:(NSInteger)width
+                                                height:(NSInteger)height
+                                           bytesPerRow:(NSInteger)bytesPerRow
+                                                  cols:(NSInteger)cols
+                                                  rows:(NSInteger)rows
+                                                 quick:(BOOL)quick;
+
+/// Calibrates the lens from views returned by findChessboard (quick = NO).
++ (PIWLensCalibration *)calibrateLensWithViews:(NSArray<NSArray<NSNumber *> *> *)views
+                                          cols:(NSInteger)cols
+                                          rows:(NSInteger)rows
+                                   squareSizeM:(double)squareSizeM
+                                         width:(NSInteger)width
+                                        height:(NSInteger)height
+                                       fisheye:(BOOL)fisheye;
 
 @end
 

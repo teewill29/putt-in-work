@@ -29,9 +29,11 @@ std::vector<uint8_t> renderArucoMarker(int id, int sidePx);
 
 /// Finds the inner corners of a checkerboard (`cols` × `rows` inner corners) with OpenCV's
 /// sector-based detector (sub-pixel accurate). Corners are row-major from the board's first
-/// corner, as x, y pairs. Returns false if the full board isn't found.
+/// corner, as x, y pairs. The detector may number from either end of the board.
+/// Returns false if the full board isn't found. `quick` = live-preview mode (half resolution for
+/// wide images, one pass): fast but coarse, never used for the calibration itself.
 bool findChessboard(const uint8_t* luma, int width, int height, size_t bytesPerRow, int cols, int rows,
-                    std::vector<float>& cornersXY);
+                    std::vector<float>& cornersXY, bool quick = false);
 
 enum class LensModel { standard = 0, fisheye = 1 };
 

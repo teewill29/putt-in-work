@@ -3,6 +3,7 @@
 #include <opencv2/calib3d.hpp>
 #include <opencv2/core.hpp>
 #include <opencv2/core/version.hpp>
+#include <opencv2/imgproc.hpp>
 #include <opencv2/objdetect/aruco_detector.hpp>
 
 #include <cmath>
@@ -55,7 +56,7 @@ std::vector<uint8_t> renderArucoMarker(int id, int sidePx) {
 }
 
 bool findChessboard(const uint8_t* luma, int width, int height, size_t bytesPerRow, int cols, int rows,
-                    std::vector<float>& cornersXY) {
+                    std::vector<float>& cornersXY, bool quick) {
     cornersXY.clear();
     if (luma == nullptr || width <= 0 || height <= 0 || cols < 2 || rows < 2 ||
         bytesPerRow < static_cast<size_t>(width))
@@ -63,17 +64,27 @@ bool findChessboard(const uint8_t* luma, int width, int height, size_t bytesPerR
     const cv::Mat image(height, width, CV_8UC1, const_cast<uint8_t*>(luma), bytesPerRow);
     std::vector<cv::Point2f> corners;
     bool found = false;
+    // Quick mode (live preview): half resolution, single pass. Half-res pixel i covers full-res
+    // pixels 2i and 2i+1, so its center maps to 2i + 0.5.
+    const bool half = quick && width >= 1000;
     try {
-        found = cv::findChessboardCornersSB(image, cv::Size(cols, rows), corners,
-                                            cv::CALIB_CB_NORMALIZE_IMAGE | cv::CALIB_CB_EXHAUSTIVE | cv::CALIB_CB_ACCURACY);
+        if (half) {
+            cv::Mat small;
+            cv::resize(image, small, cv::Size(width / 2, height / 2), 0, 0, cv::INTER_AREA);
+            found = cv::findChessboardCornersSB(small, cv::Size(cols, rows), corners, cv::CALIB_CB_NORMALIZE_IMAGE);
+        } else {
+            const int flags = quick ? cv::CALIB_CB_NORMALIZE_IMAGE
+                                    : cv::CALIB_CB_NORMALIZE_IMAGE | cv::CALIB_CB_EXHAUSTIVE | cv::CALIB_CB_ACCURACY;
+            found = cv::findChessboardCornersSB(image, cv::Size(cols, rows), corners, flags);
+        }
     } catch (const cv::Exception&) {
         return false;
     }
     if (!found || corners.size() != static_cast<size_t>(cols * rows)) return false;
     cornersXY.reserve(corners.size() * 2);
     for (const auto& c : corners) {
-        cornersXY.push_back(c.x);
-        cornersXY.push_back(c.y);
+        cornersXY.push_back(half ? 2.f * c.x + 0.5f : c.x);
+        cornersXY.push_back(half ? 2.f * c.y + 0.5f : c.y);
     }
     return true;
 }

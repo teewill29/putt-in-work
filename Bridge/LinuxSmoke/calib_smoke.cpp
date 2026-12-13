@@ -81,7 +81,8 @@ static void runCase(const char* name, const Lens& truth, int w, int h, double di
     std::vector<std::vector<float>> views;
     double worstCornerErr = 0, sumCornerErr = 0;
     size_t cornerCount = 0;
-    int attempted = 0;
+    int attempted = 0, quickFound = 0;
+    double quickWorst = 0;
     // 45 views: aim board centers at a 5x3 grid at the frame edges, three tilt sets, and slide
     // each board inward until it fits, the way a person pushes the board into the corners.
     const double us[5] = {0.03, 0.27, 0.5, 0.73, 0.97}, vs[3] = {0.05, 0.5, 0.95};
@@ -111,6 +112,17 @@ static void runCase(const char* name, const Lens& truth, int w, int h, double di
             const cv::Mat img = render(truth, rvec, tvec, w, h);
             std::vector<float> corners;
             if (!piw::findChessboard(img.data, w, h, size_t(w), kCols, kRows, corners)) continue;
+            std::vector<float> rough;
+            if (piw::findChessboard(img.data, w, h, size_t(w), kCols, kRows, rough, true)) {
+                ++quickFound;
+                const size_t n = rough.size() / 2;
+                double f = 0, rv = 0;
+                for (size_t i = 0; i < n; ++i) {
+                    f = std::max(f, double(std::hypot(rough[2 * i] - corners[2 * i], rough[2 * i + 1] - corners[2 * i + 1])));
+                    rv = std::max(rv, double(std::hypot(rough[2 * i] - corners[2 * (n - 1 - i)], rough[2 * i + 1] - corners[2 * (n - 1 - i) + 1])));
+                }
+                quickWorst = std::max(quickWorst, std::min(f, rv));
+            }
             std::vector<cv::Point2d> expected;
             project(truth, board, rvec, tvec, expected);
             // The detector may number corners from either end of the board.
@@ -133,7 +145,10 @@ static void runCase(const char* name, const Lens& truth, int w, int h, double di
     const double meanCornerErr = sumCornerErr / double(cornerCount);
     std::printf("[%s] views rendered %d, detected %zu, corner error mean %.3f px, worst %.3f px\n", name, attempted,
                 views.size(), meanCornerErr, worstCornerErr);
+    std::printf("[%s] quick (preview) detector found %d, worst offset from accurate %.2f px\n", name, quickFound, quickWorst);
     CHECK(attempted >= 20);
+    CHECK(quickFound * 10 >= int(views.size()) * 8);
+    CHECK(quickWorst < 2.0);
     CHECK(views.size() * 10 >= size_t(attempted) * 9);  // edge views of a strong fisheye can fail
     // Steeply tilted, 2x2-antialiased renders: individual corners can be off by a few tenths.
     CHECK(meanCornerErr < 0.12);
@@ -196,6 +211,29 @@ int main() {
     const int w = 1280, h = 720;
     runCase("standard", {piw::LensModel::standard, cv::Matx33d(950, 0, 645.5, 0, 950, 358.2, 0, 0, 1), {-0.12, 0.09, 0.0008, -0.0005, -0.02}}, w, h, 0.75, 0.5, 0.3);
     runCase("fisheye", {piw::LensModel::fisheye, cv::Matx33d(560, 0, 641.0, 0, 560, 362.5, 0, 0, 1), {0.04, -0.015, 0.006, -0.001}}, w, h, 0.45, 1.5, 0.5);
+
+    // Crisp axis-aligned board (same as the XCTest): corners on pixel boundaries.
+    {
+        const int sq = 30, W = 640, H = 480, ox = 170, oy = 135, bpr = W + 32;
+        std::vector<uint8_t> img(size_t(bpr * H), 255);
+        for (int y = 0; y < 7 * sq; ++y)
+            for (int x = 0; x < 10 * sq; ++x)
+                if ((x / sq + y / sq) % 2 == 0) img[size_t((oy + y) * bpr + ox + x)] = 0;
+        for (bool quick : {false, true}) {
+            std::vector<float> xy;
+            CHECK(piw::findChessboard(img.data(), W, H, size_t(bpr), kCols, kRows, xy, quick));
+            double f = 0, rv = 0;
+            const size_t n = xy.size() / 2;
+            for (size_t i = 0; i < n; ++i) {
+                const double ex = ox + (int(i) % kCols + 1) * sq - 0.5, ey = oy + (int(i) / kCols + 1) * sq - 0.5;
+                const size_t r = n - 1 - i;
+                f = std::max(f, std::hypot(xy[2 * i] - ex, xy[2 * i + 1] - ey));
+                rv = std::max(rv, std::hypot(xy[2 * r] - ex, xy[2 * r + 1] - ey));
+            }
+            std::printf("crisp board quick=%d worst %.3f px\n", int(quick), std::min(f, rv));
+            CHECK(std::min(f, rv) < 0.3);
+        }
+    }
 
     std::vector<float> none;
     cv::Mat blank(200, 300, CV_8UC1, cv::Scalar(128));

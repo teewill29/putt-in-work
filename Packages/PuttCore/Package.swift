@@ -16,7 +16,8 @@ let package = Package(
         // purpose (TRACKING.md section 9): the renderer must not inherit the tracker's bugs.
         .target(name: "PuttFixtures"),
         .executableTarget(name: "fixturegen", dependencies: ["PuttFixtures"]),
-        .testTarget(name: "PuttCoreTests", dependencies: ["PuttCore"]),
+        // PuttCoreTests may use PuttFixtures as an independent reference (tests only).
+        .testTarget(name: "PuttCoreTests", dependencies: ["PuttCore", "PuttFixtures"]),
         .testTarget(name: "PuttFixturesTests", dependencies: ["PuttFixtures"]),
     ]
 )
