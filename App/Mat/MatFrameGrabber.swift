@@ -11,15 +11,23 @@ final class MatFrameGrabber: @unchecked Sendable {
     private let lock = NSLock()
     private var frameCount = 0
     private var pending: [(count: Int, frames: [GrayImage], done: ([GrayImage]) -> Void)] = []
+    private var waits: [(remaining: Int, done: () -> Void)] = []
     private let work = DispatchQueue(label: "piw.mat", qos: .userInitiated)
 
     /// Capture queue.
     func frameArrived(_ frame: Frame) {
         lock.lock()
         frameCount += 1
+        var ready: [() -> Void] = []
+        for i in waits.indices { waits[i].remaining -= 1 }
+        waits.removeAll { item in
+            if item.remaining <= 0 { ready.append(item.done); return true }
+            return false
+        }
         let wantPreview = frameCount % 7 == 0
         let wantBurst = !pending.isEmpty
         lock.unlock()
+        for done in ready { work.async { done() } }
         guard wantPreview || wantBurst, let img = Self.gray(frame.pixelBuffer) else { return }
         if wantBurst {
             lock.lock()
@@ -33,6 +41,13 @@ final class MatFrameGrabber: @unchecked Sendable {
             for (done, frames) in finished { work.async { done(frames) } }
         }
         if wantPreview, let cg = Self.cgImage(img) { onPreview?(cg, img.width, img.height) }
+    }
+
+    /// Runs `done` on the work queue after `count` more frames (without keeping them).
+    func afterFrames(_ count: Int, done: @escaping () -> Void) {
+        lock.lock()
+        waits.append((remaining: count, done: done))
+        lock.unlock()
     }
 
     /// The next `count` frames, delivered on the work queue.

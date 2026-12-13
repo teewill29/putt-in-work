@@ -91,7 +91,10 @@ final class MatSetupPanelModel: ObservableObject {
             message = error.localizedDescription
             return
         }
-        guard let mode = src.mode else { return }
+        guard let mode = src.mode else {
+            src.stop()
+            return
+        }
         guard let mat = CalibrationStore.loadMat(cameraID: cameraID, width: mode.width, height: mode.height),
               let lens = CalibrationStore.load(cameraID: cameraID, width: mode.width, height: mode.height) else {
             src.stop()
@@ -103,7 +106,7 @@ final class MatSetupPanelModel: ObservableObject {
         checkSource = src
         checkGrabber = grabber
         // Let exposure settle, then measure.
-        grabber.nextFrames(45) { _ in
+        grabber.afterFrames(45) {
             grabber.measureCrosses(near: mat.crossesPx, frames: 6) { results in
                 let found: [Vec2?] = results.map { if case .success(let m) = $0 { return m.center } else { return nil } }
                 let outcome = MatCheck.evaluate(mat, foundPx: found, lens: lens.intrinsics, at: Date())
