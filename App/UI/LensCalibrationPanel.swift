@@ -55,9 +55,9 @@ struct LensCalibrationPanel: View {
                 .pickerStyle(.radioGroup)
                 Text(onTablet ? """
                 Open the checkerboard image full screen on the tablet, brightness up, auto-rotate off. \
-                Progress shows on the TV (or this screen if there's no TV). Hold the tablet flat under \
-                the camera, a little above the mat, then move and tilt it so the board reaches every \
-                edge and corner of the picture. Hold still until the click for each view. Return on \
+                Progress shows on the TV (or this screen if there's no TV). Hold the tablet close \
+                enough to the camera that the corners show up (about 1–2 ft), then move and tilt it so \
+                the board reaches every edge and corner of the picture. Hold still until the click for each view. Return on \
                 this Mac (or the clicker) calibrates, Esc cancels.
                 """ : """
                 The checkerboard fills this Mac's screen; the camera feed and progress go to the TV. \
