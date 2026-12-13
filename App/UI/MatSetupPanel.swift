@@ -117,7 +117,7 @@ final class MatSetupPanelModel: ObservableObject {
         checkGrabber = grabber
         // Let exposure settle, then measure.
         grabber.afterFrames(45) {
-            grabber.measureCrosses(near: mat.crossesPx, frames: 6) { results in
+            grabber.measureCrosses(near: mat.crossesPx, lens: lens.intrinsics, frames: 6) { results in
                 let found: [Vec2?] = results.map { if case .success(let m) = $0 { return m.center } else { return nil } }
                 let outcome = MatCheck.evaluate(mat, foundPx: found, lens: lens.intrinsics, at: Date())
                 Task { @MainActor [weak self] in self?.finishCheck(outcome, mat: mat, cameraID: cameraID) }

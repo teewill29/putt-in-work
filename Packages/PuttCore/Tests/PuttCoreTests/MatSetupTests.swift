@@ -246,7 +246,7 @@ final class MatCalibrationTests: XCTestCase {
         let img = renderMat(cam, crosses: truth)
         let layout = try MarkerLayoutSolver.solve(markerCount: 5, distances: measuredDistances(truth)).get()
         let found = try truth.map { c -> Vec2 in
-            try TapeCrossFinder.find(in: img, near: cam.project(c.x, c.y) + Vec2(12, -9)).get().centerPx
+            try TapeCrossFinder.find(in: img, near: cam.project(c.x, c.y) + Vec2(12, -9), lens: cam.lens).get().centerPx
         }
         let mat = try MatCalibration.solve(layout: layout, crossesPx: found, lens: cam.lens, lensCreatedAt: Date(),
                                            cameraID: "test", cameraName: "test", createdAt: Date()).get()

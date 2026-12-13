@@ -58,7 +58,7 @@ final class ViewAngleTests: XCTestCase {
         for c in truth where !exactCrosses {
             guard let img else { break }
             let p = cam.project(c.x, c.y)
-            let f = try TapeCrossFinder.find(in: img, near: p + Vec2(9, -7)).get()
+            let f = try TapeCrossFinder.find(in: img, near: p + Vec2(9, -7), lens: cam.lens).get()
             found.append(f.centerPx)
             worstCross = max(worstCross, (f.centerPx - p).length)
         }
@@ -121,14 +121,13 @@ final class ViewAngleTests: XCTestCase {
         let overhead = try run(viewCamera(elevationDeg: 90, heightM: 1.52), label: "overhead 5 ft      ")
         let side45 = try run(viewCamera(elevationDeg: 45, heightM: 0.91), label: "side 45°, 3 ft up  ")
         // Lower views: crosses taken as found to 0.15 px (the real finder still needs work there).
-        let side25 = try run(viewCamera(elevationDeg: 25, heightM: 0.46), label: "side 25°, 1.5 ft up*", exactCrosses: true)
+        let side25 = try run(viewCamera(elevationDeg: 25, heightM: 0.46), label: "side 25°, 1.5 ft up, 6 in crosses", armM: 0.076)
         _ = try run(viewCamera(elevationDeg: 15, heightM: 0.30), label: "side 15°, 1 ft up*   ", exactCrosses: true)
         _ = try run(viewCamera(elevationDeg: 8, heightM: 0.15), label: "side 8°, 6 in up*    ", exactCrosses: true)
         // SPEC targets: start direction ±0.5°, speed ±3%. Hold them at two standard deviations.
-        for (name, r) in [("overhead", overhead), ("side 45", side45)] {
+        for (name, r) in [("overhead", overhead), ("side 45", side45), ("side 25", side25)] {
             XCTAssertLessThan(abs(r.dirBiasDeg) + 2 * r.dirSigmaDeg, 0.5, name)
             XCTAssertLessThan(abs(r.speedBiasPct) + 2 * r.speedSigmaPct, 3, name)
         }
-        _ = side25
     }
 }

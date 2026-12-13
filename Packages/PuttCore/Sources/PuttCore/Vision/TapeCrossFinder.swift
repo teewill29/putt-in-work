@@ -34,7 +34,14 @@ public enum TapeCrossFinder {
         public init() {}
     }
 
-    public static func find(in img: GrayImage, near guess: Vec2, config: Config = Config()) -> Result<TapeCross, PuttError> {
+    /// With `lens`, the strips' center lines are fitted after removing lens distortion, so long
+    /// strips near the picture's edges (which the lens bends slightly) still fit straight lines.
+    public static func find(in img: GrayImage, near guess: Vec2, lens: LensIntrinsics? = nil,
+                            config: Config = Config()) -> Result<TapeCross, PuttError> {
+        // Fitting space: undistorted normalized coordinates with a lens, else pixels.
+        let toFit: (Vec2) -> Vec2? = { p in lens.map { $0.normalized(fromPixel: p) } ?? p }
+        let fromFit: (Vec2) -> Vec2 = { q in lens.map { $0.pixel(fromNormalized: q) } ?? q }
+        let fitScalePx = lens?.fx ?? 1
         let r = config.searchRadiusPx
         let gx = Int(guess.x.rounded()), gy = Int(guess.y.rounded())
         let x0 = max(0, gx - r), x1 = min(img.width - 1, gx + r)
@@ -192,9 +199,12 @@ public enum TapeCrossFinder {
                 let u = lines[k].1, n = Vec2(-u.y, u.x)
                 let other = lines[1 - k].1
                 let sinA = max(0.3, abs(u.x * other.y - u.y * other.x))
-                let clear = widths[1 - k] / (2 * sinA) + 6
+                let cosA = abs(u.dot(other))
                 let ext = armExtent(k, around: center)
-                let reach = widths[k] / 2 + 12
+                let reach = widths[k] / 2 + 8
+                // Start far enough out that no part of a profile (±reach across this strip)
+                // touches the other strip, which crosses at an angle.
+                let clear = (widths[1 - k] / 2 + 2 + cosA * reach) / sinA
                 var ts: [Double] = [], ss: [Double] = [], ws: [Double] = []
                 var perSide = [0, 0]
                 for (side, length) in [(-1.0, ext.neg), (1.0, ext.pos)] {
@@ -213,22 +223,47 @@ public enum TapeCrossFinder {
                 guard perSide.min()! >= config.minSamplesPerArm else {
                     return .failure(PuttError("That tape isn't a full cross: every strip needs an arm on both sides of the center."))
                 }
-                // s = a + b·t
-                let nS = Double(ts.count)
-                let mt = ts.reduce(0, +) / nS, ms = ss.reduce(0, +) / nS
-                var stt = 0.0, sts = 0.0
-                for (t, s) in zip(ts, ss) { stt += (t - mt) * (t - mt); sts += (t - mt) * (s - ms) }
-                guard stt > 0 else { return .failure(PuttError("Couldn't fit the tape edges.")) }
-                let b = sts / stt, a = ms - b * mt
-                for (t, s) in zip(ts, ss) { let e = s - (a + b * t); sq += e * e; count += 1 }
-                let point = center + n * a
-                let dir = (u + n * b).normalized
-                newLines.append((point, dir))
+                // Total least squares line through the edge midpoints, in fitting space. Samples
+                // where the strip looks narrower than its neighbours (a slanted arm end, seen at an
+                // angle) are dropped, then outliers, then the line is refitted.
+                let medW = ws.sorted()[ws.count / 2]
+                var fitPts: [Vec2] = []
+                for (i, (t, sv)) in zip(ts, ss).enumerated() where ws[i] >= 0.85 * medW {
+                    if let q = toFit(center + u * t + n * sv) { fitPts.append(q) }
+                }
+                func tls(_ pts: [Vec2]) -> (Vec2, Vec2)? {
+                    guard pts.count >= 4 else { return nil }
+                    var m = Vec2.zero
+                    for q in pts { m += q }
+                    m = m / Double(pts.count)
+                    var sxx = 0.0, sxy = 0.0, syy = 0.0
+                    for q in pts { let d = q - m; sxx += d.x * d.x; sxy += d.x * d.y; syy += d.y * d.y }
+                    let theta = 0.5 * atan2(2 * sxy, sxx - syy)
+                    return (m, Vec2(cos(theta), sin(theta)))
+                }
+                guard var line = tls(fitPts) else { return .failure(PuttError("Couldn't fit the tape edges.")) }
+                for _ in 0..<2 {
+                    let nrm = Vec2(-line.1.y, line.1.x)
+                    let res = fitPts.map { abs(($0 - line.0).dot(nrm)) * fitScalePx }
+                    let mad = res.sorted()[res.count / 2]
+                    let keep = zip(fitPts, res).filter { $0.1 <= max(3 * 1.4826 * mad, 0.3) }.map(\.0)
+                    guard keep.count >= 2 * config.minSamplesPerArm, let refit = tls(keep) else { break }
+                    fitPts = keep
+                    line = refit
+                }
+                let normFit = Vec2(-line.1.y, line.1.x)
+                for q in fitPts { let e = (q - line.0).dot(normFit) * fitScalePx; sq += e * e; count += 1 }
+                newLines.append(line)
                 widths[k] = ws.sorted()[ws.count / 2]
             }
-            lines = newLines
-            guard let c = intersect(lines[0], lines[1]) else { return .failure(PuttError("The tape strips look parallel.")) }
-            center = c
+            guard let cFit = intersect(newLines[0], newLines[1]) else { return .failure(PuttError("The tape strips look parallel.")) }
+            center = fromFit(cFit)
+            // Back to pixel-space lines through the new center for the next pass.
+            let step = lens.map { 20 / $0.fx } ?? 1
+            lines = newLines.map { l in
+                let ahead = fromFit(cFit + l.1 * step)
+                return (center, (ahead - center).normalized)
+            }
             rmsAll = (sq / Double(max(count, 1))).squareRoot()
         }
         angles = lines.map { l in

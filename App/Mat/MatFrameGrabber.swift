@@ -60,14 +60,14 @@ final class MatFrameGrabber: @unchecked Sendable {
     /// Finds the crosses near `guesses` in each of the next `frames` frames and averages them.
     /// Delivered on the work queue: per cross, the mean center and the frame-to-frame spread,
     /// or why it wasn't found.
-    func measureCrosses(near guesses: [Vec2], frames: Int = 6,
+    func measureCrosses(near guesses: [Vec2], lens: LensIntrinsics?, frames: Int = 6,
                         done: @escaping ([Result<(center: Vec2, spreadPx: Double), PuttError>]) -> Void) {
         nextFrames(frames) { imgs in
             let results = guesses.map { guess -> Result<(center: Vec2, spreadPx: Double), PuttError> in
                 var centers: [Vec2] = []
                 var lastError = PuttError("Not found.")
                 for img in imgs {
-                    switch TapeCrossFinder.find(in: img, near: guess) {
+                    switch TapeCrossFinder.find(in: img, near: guess, lens: lens) {
                     case .success(let c): centers.append(c.centerPx)
                     case .failure(let e): lastError = e
                     }

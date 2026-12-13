@@ -96,7 +96,7 @@ final class MatSetupSession: ObservableObject {
         }
         phase = .measuring
         message = "Measuring cross \(label)…"
-        grabber.measureCrosses(near: [guess]) { [weak self] results in
+        grabber.measureCrosses(near: [guess], lens: lens?.intrinsics) { [weak self] results in
             Task { @MainActor in self?.measured(results[0], label: label) }
         }
     }
