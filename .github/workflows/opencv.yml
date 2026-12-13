@@ -36,6 +36,10 @@ jobs:
             echo "$RELEASE_TAG already published, nothing to do."
           fi
 
+      - name: Rosetta (configure-time x86_64 test programs)
+        if: steps.check.outputs.exists != 'true'
+        run: /usr/bin/pgrep -q oahd || sudo softwareupdate --install-rosetta --agree-to-license
+
       - name: Build
         if: steps.check.outputs.exists != 'true'
         run: bash scripts/build-opencv.sh "$PWD/opencv-out"

@@ -37,8 +37,11 @@ flags=(
 os="$(uname -s)"
 if [ "$os" = Darwin ]; then
     arch="${OPENCV_ARCH:-x86_64}"
-    # Same as OpenCV's own Apple build: set both, or OpenCV picks the host CPU (arm64 runner).
-    flags+=(-DCMAKE_OSX_ARCHITECTURES="$arch" -DCMAKE_SYSTEM_PROCESSOR="$arch" -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0)
+    # On an Apple Silicon runner CMake reports the host CPU (arm64) and OpenCV picks its CPU
+    # features from that. CMAKE_APPLE_SILICON_PROCESSOR makes CMake treat the host as $arch
+    # (configure-time test programs then run under Rosetta).
+    flags+=(-DCMAKE_APPLE_SILICON_PROCESSOR="$arch" -DCMAKE_OSX_ARCHITECTURES="$arch"
+            -DCMAKE_SYSTEM_PROCESSOR="$arch" -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0)
     jobs="$(sysctl -n hw.ncpu)"
 else
     jobs="$(nproc)"
