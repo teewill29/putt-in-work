@@ -50,6 +50,8 @@ struct LensCalibrationResult {
     std::vector<double> perViewRmsPx;
     /// Standard deviation of fx in pixels (standard model only; -1 = not computed).
     double focalStdPx = -1;
+    /// Standard model: k3 held at 0 because the view is too narrow to determine it.
+    bool k3Fixed = false;
 };
 
 /// Calibrates from detected views. Each view: cols*rows corners (x, y pairs) as returned by

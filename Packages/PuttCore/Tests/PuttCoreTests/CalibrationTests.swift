@@ -1,6 +1,18 @@
 import XCTest
 @testable import PuttCore
 
+    /// Board corners seen through a pinhole (f = 1000 px, center 960, 540) with the board tilted
+/// by `ax` about its x axis and `ay` about its y axis, centered at (sx, sy) meters, `d` away.
+func tiltedBoard(ax: Double, ay: Double, sx: Double = 0, sy: Double = 0, d: Double = 0.6) -> [Vec2] {
+    (0..<6).flatMap { j in (0..<9).map { i -> Vec2 in
+        let bx = (Double(i) - 4) * 0.025, by = (Double(j) - 2.5) * 0.025
+        let y1 = by * cos(ax), z1 = by * sin(ax)
+        let x2 = bx * cos(ay) + z1 * sin(ay), z2 = -bx * sin(ay) + z1 * cos(ay)
+        let X = x2 + sx, Y = y1 + sy, Z = z2 + d
+        return Vec2(1000 * X / Z + 960, 1000 * Y / Z + 540)
+    } }
+}
+
 final class CalibrationCollectorTests: XCTestCase {
     let board = CheckerboardSpec.standard(squareSizeM: 0.02)
 
@@ -141,16 +153,8 @@ final class CalibrationCollectorTests: XCTestCase {
         XCTAssertTrue(c.accept(edge))
     }
 
-    /// Board corners seen through a pinhole (f = 1000 px, center 960, 540) with the board tilted
-    /// by `ax` about its x axis and `ay` about its y axis, centered at (sx, sy) meters, `d` away.
     func tilted(ax: Double, ay: Double, sx: Double = 0, sy: Double = 0, d: Double = 0.6) -> [Vec2] {
-        (0..<6).flatMap { j in (0..<9).map { i -> Vec2 in
-            let bx = (Double(i) - 4) * 0.025, by = (Double(j) - 2.5) * 0.025
-            let y1 = by * cos(ax), z1 = by * sin(ax)
-            let x2 = bx * cos(ay) + z1 * sin(ay), z2 = -bx * sin(ay) + z1 * cos(ay)
-            let X = x2 + sx, Y = y1 + sy, Z = z2 + d
-            return Vec2(1000 * X / Z + 960, 1000 * Y / Z + 540)
-        } }
+        tiltedBoard(ax: ax, ay: ay, sx: sx, sy: sy, d: d)
     }
 
     func testTiltCue() {
@@ -292,5 +296,28 @@ final class LensCalibrationRecordTests: XCTestCase {
         let r = CalibrationOutliers.indices(perViewRmsPx: [0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 2, 3, 4, 5])
         XCTAssertEqual(r, [8, 9])
         XCTAssertEqual(CalibrationOutliers.indices(perViewRmsPx: [0.2, 0.2, 0.2, 0.2, .nan, 0.2]), [4])
+    }
+}
+
+final class CalibrationDuplicateTests: XCTestCase {
+    /// A tilted view the collector still needs must not be a near-copy of one already taken
+    /// (a real calibration had two pairs of near-identical views).
+    func testTiltedNearDuplicateIsRejected() {
+        var c = CalibrationViewCollector(width: 1920, height: 1080, board: .standard(squareSizeM: 0.02))
+        let tilted = tiltedBoard(ax: 0, ay: 0.5)
+        XCTAssertTrue(c.accept(tilted))
+        XCTAssertFalse(c.accept(tilted.map { $0 + Vec2(3, -1) }))   // same pose, hand jitter
+        XCTAssertTrue(c.accept(tilted.map { $0 + Vec2(60, 0) }))    // moved half the novelty distance
+    }
+
+    func testOldCalibrationNeedsRefit() {
+        let lens = LensIntrinsics(model: .standard, width: 1920, height: 1080, K: [2500, 0, 960, 0, 2500, 540, 0, 0, 1],
+                                  distortion: [0.05, 0, 0, 0, 0])!
+        var cal = LensCalibration(intrinsics: lens, rmsPx: 0.5, perViewRmsPx: [], board: .standard(squareSizeM: 0.02),
+                                  coverage: 1, cameraName: "", cameraID: "x", createdAt: Date(), viewsPx: [[1, 2]],
+                                  droppedViews: 0)
+        XCTAssertTrue(cal.needsRefit)  // fitVersion nil = 1
+        cal.fitVersion = LensCalibration.currentFitVersion
+        XCTAssertFalse(cal.needsRefit)
     }
 }

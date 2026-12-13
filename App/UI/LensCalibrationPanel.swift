@@ -11,6 +11,39 @@ final class LensCalibrationPanelModel: ObservableObject {
 
     func refresh(cameraID: String) {
         saved = CalibrationStore.all(cameraID: cameraID).sorted { $0.createdAt > $1.createdAt }
+        refitOld(cameraID: cameraID)
+    }
+
+    /// Saved calibrations from older fitting rules are re-fitted from their stored views, so
+    /// fitting improvements never require recalibrating.
+    private func refitOld(cameraID: String) {
+        let old = saved.filter(\.needsRefit)
+        guard !old.isEmpty else { return }
+        message = "Re-fitting \(old.count) saved calibration(s) with the improved lens model…"
+        DispatchQueue.global(qos: .userInitiated).async {
+            var lines: [String] = []
+            for cal in old {
+                switch LensFitter.refit(cal) {
+                case .success(let new):
+                    do {
+                        try CalibrationStore.save(new)
+                        lines.append(String(format: "Re-fitted %d×%d: fit error %.2f → %.2f px, focal %.0f → %.0f px, %d views%@",
+                                            new.intrinsics.width, new.intrinsics.height, cal.rmsPx, new.rmsPx,
+                                            cal.intrinsics.fx, new.intrinsics.fx, new.viewCount,
+                                            new.isUsable ? "" : " (NOT USABLE: redo)"))
+                    } catch {
+                        lines.append("Couldn't save the re-fitted calibration: \(error.localizedDescription)")
+                    }
+                case .failure(let e):
+                    lines.append("Re-fit failed: \(e.description)")
+                }
+            }
+            let text = lines.joined(separator: "\n")
+            Task { @MainActor [weak self] in
+                self?.message = text
+                self?.saved = CalibrationStore.all(cameraID: cameraID).sorted { $0.createdAt > $1.createdAt }
+            }
+        }
     }
 
     func start(cameraID: String, fisheye: Bool, board: CalibrationController.BoardSource) {
@@ -84,6 +117,13 @@ struct LensCalibrationPanel: View {
                 }
                 if !model.message.isEmpty {
                     Text(model.message).font(.system(.body, design: .monospaced)).textSelection(.enabled)
+                }
+                HStack {
+                    Button("Show calibration files in Finder") {
+                        try? FileManager.default.createDirectory(at: CalibrationStore.directory, withIntermediateDirectories: true)
+                        NSWorkspace.shared.open(CalibrationStore.directory)
+                    }
+                    Spacer()
                 }
                 if model.saved.isEmpty {
                     Text("No saved calibration for this camera.").foregroundStyle(.secondary)

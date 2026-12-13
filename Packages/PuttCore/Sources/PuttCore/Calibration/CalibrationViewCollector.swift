@@ -181,7 +181,9 @@ public struct CalibrationViewCollector: Sendable {
         let (lr, tb) = tiltedViewCounts, (a, b) = tilt(corners)
         if (abs(a) >= config.tiltCue && lr < config.minTiltedViewsPerAxis)
             || (abs(b) >= config.tiltCue && tb < config.minTiltedViewsPerAxis) {
-            return views.allSatisfy { Self.outerDistance(outer(corners), outer($0)) >= 2 }
+            // Still not a near-copy of a view already taken (that adds weight, not information).
+            let minMove = config.noveltyFraction * Double(width) / 2
+            return views.allSatisfy { Self.outerDistance(outer(corners), outer($0)) >= minMove }
         }
         let minMove = config.noveltyFraction * Double(width)
         let o = outer(corners)

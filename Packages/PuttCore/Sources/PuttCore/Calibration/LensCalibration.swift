@@ -60,6 +60,17 @@ public struct LensCalibration: Equatable, Codable, Sendable {
     /// requirement does.
     public var focalStdPx: Double?
 
+    /// Version of the fitting rules that produced this. Calibrations from older rules are
+    /// re-fitted from `viewsPx` (nil = 1, the first rules).
+    public var fitVersion: Int?
+    /// Standard model: k3 held at 0 because the view is too narrow to determine it.
+    public var k3Fixed: Bool?
+
+    /// 2: k3 fixed for narrow views; outliers dropped one at a time; no near-duplicate views.
+    public static let currentFitVersion = 2
+
+    public var needsRefit: Bool { (fitVersion ?? 1) < LensCalibration.currentFitVersion && !viewsPx.isEmpty }
+
     /// Fewer views than this is never trusted, whatever the fit error. (The collector asks for
     /// 15; up to 20 % may be dropped as outliers.)
     public static let minViews = 12

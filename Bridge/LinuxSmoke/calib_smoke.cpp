@@ -171,7 +171,8 @@ static void runCase(const char* name, const Lens& truth, int w, int h, double di
     std::printf("[%s] rms %.4f px, fx %.2f (true %.2f) fy %.2f cx %.2f (true %.2f) cy %.2f (true %.2f)\n", name, r.rmsPx, r.K[0],
                 truth.K(0, 0), r.K[4], r.K[2], truth.K(0, 2), r.K[5], truth.K(1, 2));
     CHECK(r.rmsPx < 0.2);
-    std::printf("[%s] focal length std %.2f px (%.3f%%)\n", name, r.focalStdPx, 100 * r.focalStdPx / r.K[0]);
+    std::printf("[%s] focal length std %.2f px (%.3f%%), k3 %s\n", name, r.focalStdPx, 100 * r.focalStdPx / r.K[0],
+                r.k3Fixed ? "fixed" : "free");
     if (truth.model == piw::LensModel::standard) CHECK(r.focalStdPx > 0 && r.focalStdPx / r.K[0] < 0.003);
     CHECK(std::fabs(r.K[0] / truth.K(0, 0) - 1) < 0.005);
     CHECK(std::fabs(r.K[2] - truth.K(0, 2)) < 2.0 && std::fabs(r.K[5] - truth.K(1, 2)) < 2.0);
@@ -224,6 +225,8 @@ static void runCase(const char* name, const Lens& truth, int w, int h, double di
 int main() {
     const int w = 1280, h = 720;
     runCase("standard", {piw::LensModel::standard, cv::Matx33d(950, 0, 645.5, 0, 950, 358.2, 0, 0, 1), {-0.12, 0.09, 0.0008, -0.0005, -0.02}}, w, h, 0.75, 0.5, 0.3);
+    // Narrow, iPhone-like view (corner radius ~0.43, k3 not observable): fitted with k3 fixed.
+    runCase("narrow", {piw::LensModel::standard, cv::Matx33d(1700, 0, 641.5, 0, 1700, 362.0, 0, 0, 1), {0.05, 0, 0.0004, -0.0003, 0}}, w, h, 0.7, 0.5, 0.3);
     runCase("fisheye", {piw::LensModel::fisheye, cv::Matx33d(560, 0, 641.0, 0, 560, 362.5, 0, 0, 1), {0.04, -0.015, 0.006, -0.001}}, w, h, 0.45, 1.5, 0.5);
 
     // Crisp axis-aligned board (same as the XCTest): corners on pixel boundaries.

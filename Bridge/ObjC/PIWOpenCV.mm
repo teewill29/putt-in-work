@@ -42,6 +42,7 @@ static NSArray<NSNumber *> *PIWNumbers(const double *v, size_t n) {
         _rmsPx = r.rmsPx;
         _perViewRmsPx = PIWNumbers(r.perViewRmsPx.data(), r.perViewRmsPx.size());
         _focalStdPx = r.focalStdPx;
+        _k3Fixed = r.k3Fixed;
     }
     return self;
 }

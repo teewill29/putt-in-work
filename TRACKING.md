@@ -30,7 +30,10 @@ A screen is flatter than a taped print. Square size only affects each view's boa
 **Calibration requirements (in-app, OpenCV via the bridge):**
 - Live: a quick half-resolution detector tracks the board; a view is taken only after the board has been still (mean corner speed ≤ 12 px/s, or ≤ 1.5 px between detections) for 0.25 s and differs from every view already taken (or reaches a new coverage cell). Taken views are re-detected at full resolution with sub-pixel accuracy (`findChessboardCornersSB`).
 - Standard model for the iPhone; `cv::fisheye` only for very wide (action-camera) lenses (a toggle).
-- Views with a per-view error over 3× the median (and over 0.5 px) are dropped once and the fit is redone (at most 20 % of the views).
+- Outliers: while some view's error is over 3× the median (and over 0.5 px), the worst one is dropped and the fit redone, up to 20 % of the views.
+- Standard model: k3 is held at 0 unless the image reaches a normalized radius of 0.6 (a wide view). For a narrow view k2 and k3 overfit together: the owner's first real iPhone fit (fx ≈ 2500, corner radius 0.44) gave k2 = 0.89, k3 = −5.5, cancelling mid-frame and about 7 px wrong at the frame corners. With k3 fixed, the same views agree with simpler models (≈ 7–10 px corner correction).
+- Near-duplicate views are rejected even when they add needed tilt.
+- Saved calibrations keep their views and a `fitVersion`; when the fitting rules improve, the app re-fits them automatically instead of asking for a new calibration.
 - Output `{ model, width, height, K, D, rmsPx, perViewRmsPx, coverage, views }` as JSON in `~/Library/Application Support/Putt In Work/`, one file per camera + resolution. Target `rmsPx < 0.5`. Warn above 1.0; above that the result is refused.
 - Focus is locked during calibration if the camera allows it (focus changes the lens slightly). The Continuity Camera may not allow it; the result says which.
 - Distortion is only known where the board went: the coverage grid matters as much as the error.

@@ -130,9 +130,25 @@ LensCalibrationResult calibrateLens(const std::vector<std::vector<float>>& views
             std::vector<std::vector<cv::Point3f>> objectPoints(imagePoints.size(), board);
             cv::Mat K = cv::Mat::eye(3, 3, CV_64F), D = cv::Mat::zeros(5, 1, CV_64F);
             cv::Mat stdIntrinsics, stdExtrinsics, perViewErrors;
+            const cv::TermCriteria term(cv::TermCriteria::COUNT + cv::TermCriteria::EPS, 200, 1e-12);
+            // k3 (the r^6 term) is only observable when the image reaches far from the axis. For a
+            // narrow lens it trades off against k2 and the pair overfits: a real 0.6 px iPhone fit
+            // gave k2 = 0.89, k3 = -5.5, cancelling in the middle and 7 px wrong at the corners.
+            // Fit without k3 first; free it only for a wide view (corner radius >= 0.6).
             r.rmsPx = cv::calibrateCamera(objectPoints, imagePoints, size, K, D, rvecs, tvecs, stdIntrinsics,
-                                          stdExtrinsics, perViewErrors, 0,
-                                          cv::TermCriteria(cv::TermCriteria::COUNT + cv::TermCriteria::EPS, 200, 1e-12));
+                                          stdExtrinsics, perViewErrors, cv::CALIB_FIX_K3, term);
+            double cornerRadius = 0;
+            for (double u : {0.0, double(width - 1)})
+                for (double v : {0.0, double(height - 1)})
+                    cornerRadius = std::max(cornerRadius, std::hypot((u - K.at<double>(0, 2)) / K.at<double>(0, 0),
+                                                                     (v - K.at<double>(1, 2)) / K.at<double>(1, 1)));
+            r.k3Fixed = cornerRadius < 0.6;
+            if (!r.k3Fixed) {
+                K = cv::Mat::eye(3, 3, CV_64F);
+                D = cv::Mat::zeros(5, 1, CV_64F);
+                r.rmsPx = cv::calibrateCamera(objectPoints, imagePoints, size, K, D, rvecs, tvecs, stdIntrinsics,
+                                              stdExtrinsics, perViewErrors, 0, term);
+            }
             for (int i = 0; i < 9; ++i) r.K[i] = K.at<double>(i / 3, i % 3);
             // Standard deviation of fx: how well the views pin the focal length down. Views that
             // all face the camera squarely leave it nearly free (focal length trades off against

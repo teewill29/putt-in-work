@@ -117,44 +117,13 @@ final class CalibrationSession: ObservableObject {
         worker.withCollector { [weak self] c in
             let result: Result<LensCalibration, PuttError>
             if let c, c.status == .ready {
-                result = Self.fit(c, board: board, fisheye: fisheye, cameraName: name, cameraID: id)
+                result = LensFitter.fit(views: c.views, width: c.width, height: c.height, board: board, fisheye: fisheye,
+                                        cameraName: name, cameraID: id, createdAt: Date())
             } else {
                 result = .failure(PuttError("Not ready yet: more views, coverage or tilt needed."))
             }
             Task { @MainActor in self?.finish(result) }
         }
-    }
-
-    nonisolated private static func fit(_ c: CalibrationViewCollector, board: CheckerboardSpec, fisheye: Bool,
-                                        cameraName: String, cameraID: String) -> Result<LensCalibration, PuttError> {
-        func run(_ views: [[Vec2]]) -> PIWLensCalibration {
-            PIWOpenCV.calibrateLens(withViews: views.map { $0.flatMap { [NSNumber(value: $0.x), NSNumber(value: $0.y)] } },
-                                    cols: board.cols, rows: board.rows, squareSizeM: board.squareSizeM,
-                                    width: c.width, height: c.height, fisheye: fisheye)
-        }
-        var views = c.views
-        var r = run(views)
-        guard r.ok else { return .failure(PuttError("Calibration failed: \(r.error)")) }
-        let bad = CalibrationOutliers.indices(perViewRmsPx: r.perViewRmsPx.map(\.doubleValue))
-        if !bad.isEmpty {
-            views = views.enumerated().filter { !bad.contains($0.offset) }.map(\.element)
-            let refit = run(views)
-            guard refit.ok else { return .failure(PuttError("Calibration failed after dropping outliers: \(refit.error)")) }
-            r = refit
-        }
-        guard let lens = LensIntrinsics(model: fisheye ? .fisheye : .standard, width: c.width, height: c.height,
-                                        K: r.cameraMatrix.map(\.doubleValue), distortion: r.distortion.map(\.doubleValue)) else {
-            return .failure(PuttError("Calibration returned an invalid lens."))
-        }
-        var covered = Array(repeating: false, count: c.coveredCells.count)
-        for v in views { for p in v { if let i = c.cell(of: p) { covered[i] = true } } }
-        let coverage = Double(covered.filter { $0 }.count) / Double(max(1, covered.count))
-        var cal = LensCalibration(intrinsics: lens, rmsPx: r.rmsPx, perViewRmsPx: r.perViewRmsPx.map(\.doubleValue),
-                                  board: board, coverage: coverage, cameraName: cameraName, cameraID: cameraID,
-                                  createdAt: Date(), viewsPx: views.map { $0.flatMap { [$0.x, $0.y] } },
-                                  droppedViews: bad.count)
-        cal.focalStdPx = r.focalStdPx >= 0 ? r.focalStdPx : nil
-        return .success(cal)
     }
 
     private func finish(_ result: Result<LensCalibration, PuttError>) {
