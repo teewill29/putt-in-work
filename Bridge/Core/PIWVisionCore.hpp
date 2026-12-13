@@ -27,4 +27,30 @@ std::vector<MarkerDetection> detectArucoMarkers(const uint8_t* luma, int width, 
 /// including its 1-cell black border. Used for the print sheet and for tests.
 std::vector<uint8_t> renderArucoMarker(int id, int sidePx);
 
+/// Finds the inner corners of a checkerboard (`cols` × `rows` inner corners) with OpenCV's
+/// sector-based detector (sub-pixel accurate). Corners are row-major from the board's first
+/// corner, as x, y pairs. Returns false if the full board isn't found.
+bool findChessboard(const uint8_t* luma, int width, int height, size_t bytesPerRow, int cols, int rows,
+                    std::vector<float>& cornersXY);
+
+enum class LensModel { standard = 0, fisheye = 1 };
+
+/// Result of a lens calibration. K row-major 3×3. D: standard = k1 k2 p1 p2 k3, fisheye = k1..k4.
+struct LensCalibrationResult {
+    bool ok = false;
+    std::string error;
+    LensModel model = LensModel::standard;
+    int width = 0;
+    int height = 0;
+    double K[9] = {0};
+    std::vector<double> D;
+    double rmsPx = 0;
+    std::vector<double> perViewRmsPx;
+};
+
+/// Calibrates from detected views. Each view: cols*rows corners (x, y pairs) as returned by
+/// findChessboard. `squareSizeM` = printed square size in meters.
+LensCalibrationResult calibrateLens(const std::vector<std::vector<float>>& views, int cols, int rows,
+                                    double squareSizeM, int width, int height, LensModel model);
+
 }  // namespace piw

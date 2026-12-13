@@ -5,9 +5,11 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 prefix="${1:?usage: run.sh OPENCV_DIR}"
 out="$(mktemp -d)"
-# shellcheck disable=SC2046
-g++ -std=c++17 -O2 -I"$here/../Core" -I"$prefix/include" \
-    "$here/core_smoke.cpp" "$here/../Core/PIWVisionCore.cpp" \
-    -Wl,--start-group $(find "$prefix/lib" -name '*.a') -Wl,--end-group -lz -ldl -lpthread -o "$out/core_smoke"
-"$out/core_smoke"
-"$out/core_smoke"
+libs=$(find "$prefix/lib" -name '*.a')
+for test in core_smoke calib_smoke; do
+    # shellcheck disable=SC2086
+    g++ -std=c++17 -O2 -I"$here/../Core" -I"$prefix/include" \
+        "$here/$test.cpp" "$here/../Core/PIWVisionCore.cpp" \
+        -Wl,--start-group $libs -Wl,--end-group -lz -ldl -lpthread -o "$out/$test"
+    "$out/$test"
+done

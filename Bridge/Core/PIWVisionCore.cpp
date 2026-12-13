@@ -1,8 +1,11 @@
 #include "PIWVisionCore.hpp"
 
+#include <opencv2/calib3d.hpp>
 #include <opencv2/core.hpp>
 #include <opencv2/core/version.hpp>
 #include <opencv2/objdetect/aruco_detector.hpp>
+
+#include <cmath>
 
 namespace piw {
 
@@ -49,6 +52,112 @@ std::vector<uint8_t> renderArucoMarker(int id, int sidePx) {
     cv::Mat img;
     cv::aruco::generateImageMarker(dictionary(), id, sidePx, img, 1);
     return std::vector<uint8_t>(img.datastart, img.dataend);
+}
+
+bool findChessboard(const uint8_t* luma, int width, int height, size_t bytesPerRow, int cols, int rows,
+                    std::vector<float>& cornersXY) {
+    cornersXY.clear();
+    if (luma == nullptr || width <= 0 || height <= 0 || cols < 2 || rows < 2 ||
+        bytesPerRow < static_cast<size_t>(width))
+        return false;
+    const cv::Mat image(height, width, CV_8UC1, const_cast<uint8_t*>(luma), bytesPerRow);
+    std::vector<cv::Point2f> corners;
+    bool found = false;
+    try {
+        found = cv::findChessboardCornersSB(image, cv::Size(cols, rows), corners,
+                                            cv::CALIB_CB_NORMALIZE_IMAGE | cv::CALIB_CB_EXHAUSTIVE | cv::CALIB_CB_ACCURACY);
+    } catch (const cv::Exception&) {
+        return false;
+    }
+    if (!found || corners.size() != static_cast<size_t>(cols * rows)) return false;
+    cornersXY.reserve(corners.size() * 2);
+    for (const auto& c : corners) {
+        cornersXY.push_back(c.x);
+        cornersXY.push_back(c.y);
+    }
+    return true;
+}
+
+LensCalibrationResult calibrateLens(const std::vector<std::vector<float>>& views, int cols, int rows,
+                                    double squareSizeM, int width, int height, LensModel model) {
+    LensCalibrationResult r;
+    r.model = model;
+    r.width = width;
+    r.height = height;
+    const size_t n = static_cast<size_t>(cols * rows);
+    if (views.size() < 5) {
+        r.error = "need at least 5 views";
+        return r;
+    }
+
+    std::vector<cv::Point3f> board;
+    for (int y = 0; y < rows; ++y)
+        for (int x = 0; x < cols; ++x) board.emplace_back(float(x * squareSizeM), float(y * squareSizeM), 0.f);
+
+    std::vector<std::vector<cv::Point2f>> imagePoints;
+    for (const auto& v : views) {
+        if (v.size() != n * 2) {
+            r.error = "a view has the wrong number of corners";
+            return r;
+        }
+        std::vector<cv::Point2f> pts;
+        pts.reserve(n);
+        for (size_t i = 0; i < n; ++i) pts.emplace_back(v[2 * i], v[2 * i + 1]);
+        imagePoints.push_back(std::move(pts));
+    }
+    const cv::Size size(width, height);
+
+    try {
+        std::vector<cv::Mat> rvecs, tvecs;
+        if (model == LensModel::standard) {
+            std::vector<std::vector<cv::Point3f>> objectPoints(imagePoints.size(), board);
+            cv::Mat K = cv::Mat::eye(3, 3, CV_64F), D = cv::Mat::zeros(5, 1, CV_64F);
+            r.rmsPx = cv::calibrateCamera(objectPoints, imagePoints, size, K, D, rvecs, tvecs, 0,
+                                          cv::TermCriteria(cv::TermCriteria::COUNT + cv::TermCriteria::EPS, 200, 1e-12));
+            for (int i = 0; i < 9; ++i) r.K[i] = K.at<double>(i / 3, i % 3);
+            for (int i = 0; i < 5; ++i) r.D.push_back(D.at<double>(i));
+            for (size_t v = 0; v < imagePoints.size(); ++v) {
+                std::vector<cv::Point2f> proj;
+                cv::projectPoints(board, rvecs[v], tvecs[v], K, D, proj);
+                r.perViewRmsPx.push_back(std::sqrt(cv::norm(imagePoints[v], proj, cv::NORM_L2SQR) / double(n)));
+            }
+        } else {
+            std::vector<std::vector<cv::Point3d>> objectPoints;
+            std::vector<std::vector<cv::Point2d>> imagePointsD;
+            for (const auto& pts : imagePoints) {
+                std::vector<cv::Point3d> o;
+                std::vector<cv::Point2d> p;
+                for (size_t i = 0; i < n; ++i) {
+                    o.emplace_back(board[i].x, board[i].y, 0.0);
+                    p.emplace_back(pts[i].x, pts[i].y);
+                }
+                objectPoints.push_back(std::move(o));
+                imagePointsD.push_back(std::move(p));
+            }
+            cv::Matx33d K;
+            cv::Vec4d D;
+            r.rmsPx = cv::fisheye::calibrate(objectPoints, imagePointsD, size, K, D, rvecs, tvecs,
+                                             cv::fisheye::CALIB_RECOMPUTE_EXTRINSIC | cv::fisheye::CALIB_FIX_SKEW,
+                                             cv::TermCriteria(cv::TermCriteria::COUNT + cv::TermCriteria::EPS, 200, 1e-12));
+            for (int i = 0; i < 9; ++i) r.K[i] = K(i / 3, i % 3);
+            for (int i = 0; i < 4; ++i) r.D.push_back(D[i]);
+            for (size_t v = 0; v < imagePointsD.size(); ++v) {
+                std::vector<cv::Point2d> proj;
+                cv::fisheye::projectPoints(objectPoints[v], proj, rvecs[v], tvecs[v], K, D);
+                double ss = 0;
+                for (size_t i = 0; i < n; ++i) {
+                    const double dx = proj[i].x - imagePointsD[v][i].x, dy = proj[i].y - imagePointsD[v][i].y;
+                    ss += dx * dx + dy * dy;
+                }
+                r.perViewRmsPx.push_back(std::sqrt(ss / double(n)));
+            }
+        }
+    } catch (const cv::Exception& e) {
+        r.error = e.what();
+        return r;
+    }
+    r.ok = true;
+    return r;
 }
 
 }  // namespace piw
