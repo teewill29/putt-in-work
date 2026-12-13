@@ -37,8 +37,8 @@ static NSArray<NSNumber *> *PIWNumbers(const double *v, size_t n) {
         _fisheye = r.model == piw::LensModel::fisheye;
         _width = r.width;
         _height = r.height;
-        _K = PIWNumbers(r.K, 9);
-        _D = PIWNumbers(r.D.data(), r.D.size());
+        _cameraMatrix = PIWNumbers(r.K, 9);
+        _distortion = PIWNumbers(r.D.data(), r.D.size());
         _rmsPx = r.rmsPx;
         _perViewRmsPx = PIWNumbers(r.perViewRmsPx.data(), r.perViewRmsPx.size());
     }

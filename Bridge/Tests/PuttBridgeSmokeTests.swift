@@ -95,10 +95,10 @@ final class PuttBridgeSmokeTests: XCTestCase {
         let r = PIWOpenCV.calibrateLens(withViews: views, cols: 9, rows: 6, squareSizeM: sq, width: 1920, height: 1080, fisheye: false)
         XCTAssertTrue(r.ok, r.error)
         XCTAssertLessThan(r.rmsPx, 0.01)
-        XCTAssertEqual(r.K[0].doubleValue, fx, accuracy: 1.0)
-        XCTAssertEqual(r.K[2].doubleValue, cx, accuracy: 1.0)
-        XCTAssertEqual(r.K[5].doubleValue, cy, accuracy: 1.0)
-        XCTAssertEqual(r.D.count, 5)
+        XCTAssertEqual(r.cameraMatrix[0].doubleValue, fx, accuracy: 1.0)
+        XCTAssertEqual(r.cameraMatrix[2].doubleValue, cx, accuracy: 1.0)
+        XCTAssertEqual(r.cameraMatrix[5].doubleValue, cy, accuracy: 1.0)
+        XCTAssertEqual(r.distortion.count, 5)
         XCTAssertEqual(r.perViewRmsPx.count, views.count)
 
         let tooFew = PIWOpenCV.calibrateLens(withViews: Array(views.prefix(2)), cols: 9, rows: 6, squareSizeM: sq,

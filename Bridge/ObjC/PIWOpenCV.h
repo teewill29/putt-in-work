@@ -12,15 +12,16 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)init NS_UNAVAILABLE;
 @end
 
-/// Lens calibration result. K row-major 3×3. D: standard = k1 k2 p1 p2 k3, fisheye = k1..k4.
+/// Lens calibration result. cameraMatrix = K row-major 3×3. distortion: standard = k1 k2 p1 p2 k3,
+/// fisheye = k1..k4.
 @interface PIWLensCalibration : NSObject
 @property (nonatomic, readonly) BOOL ok;
 @property (nonatomic, readonly) NSString *error;
 @property (nonatomic, readonly) BOOL fisheye;
 @property (nonatomic, readonly) NSInteger width;
 @property (nonatomic, readonly) NSInteger height;
-@property (nonatomic, readonly) NSArray<NSNumber *> *K;
-@property (nonatomic, readonly) NSArray<NSNumber *> *D;
+@property (nonatomic, readonly) NSArray<NSNumber *> *cameraMatrix;
+@property (nonatomic, readonly) NSArray<NSNumber *> *distortion;
 @property (nonatomic, readonly) double rmsPx;
 @property (nonatomic, readonly) NSArray<NSNumber *> *perViewRmsPx;
 - (instancetype)init NS_UNAVAILABLE;

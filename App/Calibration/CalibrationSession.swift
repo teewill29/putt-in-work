@@ -133,7 +133,7 @@ final class CalibrationSession: ObservableObject {
             r = refit
         }
         guard let lens = LensIntrinsics(model: fisheye ? .fisheye : .standard, width: c.width, height: c.height,
-                                        K: r.K.map(\.doubleValue), distortion: r.D.map(\.doubleValue)) else {
+                                        K: r.cameraMatrix.map(\.doubleValue), distortion: r.distortion.map(\.doubleValue)) else {
             return .failure(PuttError("Calibration returned an invalid lens."))
         }
         var covered = Array(repeating: false, count: c.coveredCells.count)
