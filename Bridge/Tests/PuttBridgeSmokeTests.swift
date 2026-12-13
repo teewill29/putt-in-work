@@ -15,7 +15,7 @@ final class PuttBridgeSmokeTests: XCTestCase {
         // White canvas with padded rows (bytesPerRow > width), marker pasted at (ox, oy).
         let bytesPerRow = canvasW + 16
         var canvas = [UInt8](repeating: 255, count: bytesPerRow * canvasH)
-        marker.withUnsafeBytes { src in
+        marker.withUnsafeBytes { (src: UnsafeRawBufferPointer) in
             for y in 0..<side {
                 for x in 0..<side {
                     canvas[(oy + y) * bytesPerRow + ox + x] = src[y * side + x]

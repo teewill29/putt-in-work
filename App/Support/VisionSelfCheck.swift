@@ -15,7 +15,7 @@ enum VisionSelfCheck {
             return Result(passed: false, summary: "OpenCV \(version): couldn't render a test marker")
         }
         var canvas = [UInt8](repeating: 255, count: w * h)
-        marker.withUnsafeBytes { src in
+        marker.withUnsafeBytes { (src: UnsafeRawBufferPointer) in
             for y in 0..<side {
                 for x in 0..<side { canvas[(oy + y) * w + ox + x] = src[y * side + x] }
             }
