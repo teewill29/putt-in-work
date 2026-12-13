@@ -41,17 +41,20 @@ A screen is flatter than a taped print. Square size only affects each view's boa
 
 The app undistorts **points** (marker corners, ball centers), not whole frames. That's cheaper and more precise.
 
-## 3. Mat markers and pose (every session)
+## 3. Mat markers and pose (set up once, checked every session)
 
-- 4 ArUco markers (4×4 dictionary, IDs 0–3), printed at a known size (default 80 mm) with a printed 100 mm check line. The app generates the print sheet.
-- Layout, seen from the golfer's address position:
-  - 0 = back-left, 1 = back-right (behind the ball)
-  - 2 = front-left, 3 = front-right (toward the target)
-- Rectangle about 16 in wide × 30 in long. The target line runs parallel to the long sides, through the middle. Put a strip of tape on the carpet along that line so the golfer aims at the same line the app uses.
-- **Measuring:** the owner enters the 4 side lengths and 2 diagonals between marker centers. The app solves the marker positions by least squares and reports the residual. Above 3 mm, ask them to remeasure.
+**Current method: tape crosses** (the owner has no printer; ArUco markers can replace them later behind the same `MatCalibration`).
+- 5 crosses of light tape on a dark, taut, taped-down blanket (`calibration/tape-cross-setup.png`): A and B on the far side with A → B the putting direction, C and D on the near side, E between A and B. All inside the camera view, out of the ball path and putter swing.
+- **Measuring:** all 10 center-to-center distances to 1/16 in, typed into the control window (`MeasuredLength` parses 38 1/16, 38-1/16, 38.0625, feet-inches, cm, mm). `MarkerLayoutSolver` lays the crosses out by least squares (A at the origin, B on +x).
+- **Consistency, two independent checks:**
+  1. Leave-one-out: each distance against what the other nine imply, divided by its expected spread for honest readings (1/32 in per reading, propagated through the geometry). Above 4 spreads the layout is refused and the worst pair is named. Some pairs (E on the A–B line) can't be pinned down by the others, so this alone misses some 1/4 in misreads.
+  2. The image: the 5 crosses must fit one plane mapping (8 parameters from 10 numbers). Honest readings fit within about 0.25 px; every 1/4 in misread in the synthetic tests pushes the fit past 0.6 px ("fair") and is flagged. Tested in `MatSetupTests.testEveryQuarterInchMisreadIsCaught`.
+- **Clicking:** the golfer clicks each cross once (A–E). `TapeCrossFinder` finds the tape blob near the click (Otsu threshold, nearest component), the two strip directions (sharpest perpendicular projection), then fits each strip's center line from the half-level crossings of both tape edges along all four arms, away from the overlap, and intersects the lines. Averaged over 6 frames. Synthetic accuracy: < 0.15 px with noise, blur, lens distortion and tilt. A T or L shape is refused.
+- **Every session:** "Check mat" re-finds the crosses near their saved pixels. Within 1 px: unchanged. Moved more, but still fitting the measured layout: the camera moved, the pose is re-fitted and saved. Not fitting: the blanket or tape moved, set up again.
+- Center Stage is forced off whenever the camera opens (it would pan and zoom the picture).
 
 **Pose:**
-1. Detect all 4 markers (16 corners). Undistort corner pixels with the lens calibration.
+1. Find the cross centers. Undistort them with the lens calibration.
 2. Fit a homography from mat-plane coordinates to normalized image coordinates.
 3. Decompose with K to get camera rotation and translation (Zhang's method: `[r1 r2 t] = λ K⁻¹ H`, `r3 = r1 × r2`, re-orthonormalize with SVD).
 4. Show reprojection error in the test screen. Target < 1 px.

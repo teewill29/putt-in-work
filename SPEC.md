@@ -37,7 +37,7 @@ All sources feed the same pipeline through a `FrameSource` protocol that yields 
 
 Two windows: the **TV window** (fullscreen on the external display) shows Play and the shot card. The **control window** on the Mac's screen holds everything else.
 
-- **Setup:** pick a camera or file, load lens calibration, place markers, enter measured marker spacing.
+- **Setup:** pick a camera or file, load lens calibration, place markers (tape crosses for now, see TRACKING.md section 3), enter the measured distances between them.
 - **Test screen:** live overlay of detected markers, ball outline, mat grid, real fps, dropped frames, px per inch. A "roll a ball" check shows speed and direction for each roll.
 - **Play:** the sim view (big), with a small camera preview corner and a shot card (speed, start line, result).
 - **Stats:** history, trends, CSV export.

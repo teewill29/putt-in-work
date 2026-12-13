@@ -60,6 +60,10 @@ final class LiveFrameSource: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
     }
 
     func start() throws {
+        // Center Stage (Continuity Camera) pans and zooms the picture, which would break every
+        // calibration. The app takes control of it and keeps it off.
+        AVCaptureDevice.centerStageControlMode = .app
+        AVCaptureDevice.isCenterStageEnabled = false
         let input: AVCaptureDeviceInput
         do { input = try AVCaptureDeviceInput(device: device) } catch { throw StartError.cannotOpen(error.localizedDescription) }
 
