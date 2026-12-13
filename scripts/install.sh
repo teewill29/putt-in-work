@@ -15,9 +15,23 @@ die() { echo "Error: $*" >&2; exit 1; }
 
 src="${1:-}"
 if [ -z "$src" ]; then
-    # shellcheck disable=SC2012  # our own file names, newest first
-    src=$(ls -td "$HOME"/Downloads/PuttInWork* 2>/dev/null | head -1 || true)
-    [ -n "$src" ] || die "no PuttInWork download in ~/Downloads. Pass the path: bash install.sh ~/Downloads/PuttInWork-buildN.zip"
+    dl="$HOME/Downloads"
+    if ! ls "$dl" >/dev/null 2>&1; then
+        die "Terminal can't read your Downloads folder. Turn it on in System Settings > Privacy & Security > Files and Folders > Terminal > Downloads Folder, then run this again."
+    fi
+    # Any download whose name contains "puttinwork" or "putt in work", any case, newest first.
+    shopt -s nullglob nocaseglob
+    candidates=("$dl"/*puttinwork* "$dl"/*"putt in work"*)
+    shopt -u nullglob nocaseglob
+    if [ ${#candidates[@]} -gt 0 ]; then
+        # shellcheck disable=SC2012  # our own file names, newest first
+        src=$(ls -td "${candidates[@]}" | head -1)
+    else
+        echo "Couldn't find a Putt In Work download in ~/Downloads. Newest items there:" >&2
+        # shellcheck disable=SC2012
+        ls -t "$dl" | head -8 | sed 's/^/    /' >&2
+        die "pass the download's path: type  bash install.sh  then a space, drag the file onto this window, press Return."
+    fi
 fi
 [ -e "$src" ] || die "not found: $src"
 echo "Installing from: $src"
