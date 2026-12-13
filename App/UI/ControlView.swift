@@ -5,6 +5,7 @@ import SwiftUI
 struct ControlView: View {
     @StateObject private var cameras = CameraInventory()
     @State private var screens: [NSScreen] = NSScreen.screens
+    @State private var vision = VisionSelfCheck.run()
 
     var body: some View {
         ScrollView {
@@ -15,6 +16,16 @@ struct ControlView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
+
+                GroupBox("Vision engine") {
+                    HStack {
+                        Image(systemName: vision.passed ? "checkmark.circle.fill" : "xmark.octagon.fill")
+                            .foregroundStyle(vision.passed ? .green : .red)
+                        Text(vision.summary).textSelection(.enabled)
+                        Spacer()
+                    }
+                    .padding(6)
+                }
 
                 GroupBox("Camera access") {
                     HStack {
@@ -53,6 +64,8 @@ struct ControlView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(6)
                 }
+
+                SourceCheckView(cameras: cameras)
 
                 GroupBox("Displays") {
                     VStack(alignment: .leading, spacing: 6) {
