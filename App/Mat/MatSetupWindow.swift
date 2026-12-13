@@ -160,10 +160,12 @@ final class MatSetupSession: ObservableObject {
 }
 
 /// The window. Not full screen: it's clicked with the trackpad.
-final class MatSetupController: NSObject, NSWindowDelegate {
+@MainActor
+final class MatSetupController {
     let session: MatSetupSession
     private var window: NSWindow?
     private var keyMonitor: Any?
+    private var closeObserver: NSObjectProtocol?
     private let onClose: () -> Void
     private var closed = false
 
@@ -187,7 +189,10 @@ final class MatSetupController: NSObject, NSWindowDelegate {
         w.title = "Mat setup"
         w.isReleasedWhenClosed = false
         w.contentView = NSHostingView(rootView: MatSetupView(session: session))
-        w.delegate = self
+        closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w,
+                                                               queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.finish() }
+        }
         w.makeKeyAndOrderFront(nil)
         window = w
         NSApp.activate(ignoringOtherApps: true)
@@ -212,10 +217,6 @@ final class MatSetupController: NSObject, NSWindowDelegate {
         return true
     }
 
-    func windowWillClose(_ notification: Notification) {
-        DispatchQueue.main.async { [weak self] in self?.finish() }
-    }
-
     func close() {
         window?.close()
         finish()
@@ -227,7 +228,8 @@ final class MatSetupController: NSObject, NSWindowDelegate {
         session.stop()
         if let m = keyMonitor { NSEvent.removeMonitor(m) }
         keyMonitor = nil
-        window?.delegate = nil
+        if let o = closeObserver { NotificationCenter.default.removeObserver(o) }
+        closeObserver = nil
         window = nil
         onClose()
     }
