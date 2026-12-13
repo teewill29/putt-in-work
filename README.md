@@ -32,7 +32,7 @@ With no argument it picks the newest `PuttInWork*` download in `~/Downloads`. To
 
 - **Camera:** GoPro HERO (borrowed). Two ways to use it:
   - **Recorded:** shoot 2.7K at 60fps to the SD card, then drop the file into the app. This is the most accurate mode and the one used to validate the tracker.
-  - **Live:** USB webcam mode through the GoPro Webcam app for Mac, if this model supports it. GoPro's webcam output is 30fps.
+  - **Live:** not via GoPro (its webcam mode needs a paid app). Use the iPhone as a Continuity Camera (1080p60), wired over USB-C if possible, with Center Stage off.
   - Any other camera the Mac sees also works live. A 60–120fps global-shutter USB camera is the planned upgrade.
 - **Mount:** camera pointing straight down, about 3–4 ft above the carpet, centered over the hitting area. Use a boom arm, light stand or clamp on furniture. It must not move during a session.
 - **Surface:** low-pile carpet or a putting mat. If the carpet is light or patterned, put a dark solid strip (felt, matte vinyl) under the 2 ft tracking zone.

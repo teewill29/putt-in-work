@@ -8,7 +8,7 @@ How the camera turns a putt into numbers. Accuracy targets are in `SPEC.md`: sta
 - Tracking zone: from about 4 in behind the ball to 24 in in front of it, plus some width for putter tracking.
 - The camera must not move during a session. If marker positions drift by more than 2 px between frames, warn and pause.
 - **Orientation (rolling shutter):** mount the camera so the target line runs along the image's long (horizontal) axis. See section 4.
-- **GoPro checks before calibrating:** confirm the camera offers (a) stabilization off, (b) a Linear lens, (c) USB webcam mode. Stabilization that can't be turned off is a blocker: it warps each frame differently and no lens calibration can undo that. No Linear is fine (fisheye model). No webcam mode means recorded files only until a USB camera is added.
+- **GoPro checks before calibrating:** confirm the camera offers (a) stabilization off, (b) a Linear lens. Stabilization that can't be turned off is a blocker: it warps each frame differently and no lens calibration can undo that. No Linear is fine (fisheye model). GoPro is for recorded clips only; live uses the iPhone (Continuity Camera), which needs its own lens calibration and readout-time measurement.
 
 ## 2. Lens calibration (once per camera + resolution + lens mode)
 
@@ -16,7 +16,7 @@ GoPro lenses are heavily distorted. Without correction, straight lines bend and 
 
 **Procedure (owner does this once):**
 1. Print a checkerboard (9×6 inner corners, 25 mm squares) and tape it flat to a stiff board. Measure a square with a ruler to confirm print scale.
-2. Record a 30-second video in the exact mode used for putting (e.g. 2.7K60 Linear, and separately the 1080p webcam mode). Move the board through the whole frame, including corners and edges, at different tilts.
+2. Record a 30-second video in the exact mode used for putting (e.g. GoPro 2.7K60 Linear, and separately the iPhone Continuity Camera at 1080p60). Move the board through the whole frame, including corners and edges, at different tilts.
 3. Drop the video onto the app's **Lens Calibration** screen.
 
 **Calibration requirements (in-app, OpenCV via the bridge):**

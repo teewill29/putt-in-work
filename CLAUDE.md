@@ -28,7 +28,7 @@ This is the same process the owner already uses to build his Logic plugins.
 - **App target** (generated with XcodeGen in CI from `project.yml`): camera, file reading, OpenCV bridge, rendering, windows.
 - **Camera:** AVFoundation `AVCaptureSession` + `AVCaptureVideoDataOutput`. Pick the device format with the highest frame rate at ≥ 1080p. Timestamps come from each `CMSampleBuffer`'s presentation time.
 - **Recorded files:** `AVAssetReader` reads every frame of a GoPro clip with its exact presentation time.
-- **OpenCV** (4.7+, prebuilt xcframework or built in CI and cached, wrapped in a thin Objective-C++ bridge) for ArUco markers, lens calibration (`cv::fisheye` and the standard model), `solvePnP`, sub-pixel corners. It must support his deployment target.
+- **OpenCV 4.11.0**, minimal static build (core, imgproc, calib3d, features2d, flann, objdetect) from `scripts/build-opencv.sh`. The `OpenCV` workflow builds it once for macOS 13 x86_64 and publishes it as the `opencv-4.11.0-r1` release asset; app builds download it into `vendor/opencv`. Bump the release tag (in both workflows) when the build script changes. Used for ArUco markers, lens calibration (`cv::fisheye` and the standard model), `solvePnP`, sub-pixel corners.
 - **Rendering: SceneKit.** It works on older macOS versions. Keep rendering behind a protocol so it can be swapped later.
 - **Windows:** a fullscreen **TV window** on the external display (the sim) and a **control window** on the Mac's screen (setup, test screen, settings).
 - **Storage:** SQLite (GRDB) or JSON files. CSV export for sessions.
@@ -43,7 +43,11 @@ App/                     # app target: windows, screens, capture, rendering
   Capture/               # live camera + file reader -> Frame { pixelBuffer, timestampSec }
   Render/                # SceneKit scene
   UI/
-Bridge/                  # Objective-C++ OpenCV wrapper
+Bridge/
+  Core/                  # plain C++ over OpenCV (Linux-testable)
+  ObjC/                  # Objective-C++ wrapper = the PuttBridge static framework Swift imports
+  Tests/                 # XCTest smoke tests (CI runs them x86_64 under Rosetta)
+  LinuxSmoke/            # C++ smoke test of Core on Linux (CI job bridge-core-linux)
 Packages/PuttCore/       # Foundation-only, Linux-testable
   Sources/PuttCore/
     Vision/              # detection, circle fit, trajectory fit, putter tracking
