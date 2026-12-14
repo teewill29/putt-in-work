@@ -58,6 +58,17 @@ State machine:
 
 The mat's target line (defined by the markers) is "straight." On screen, the golfer sets the aim direction on the virtual green (arrow keys / clicker). A putt that starts 0.4° right of the mat line starts 0.4° right of the on-screen aim.
 
+## Look on the TV (Phase 1 onward)
+
+The owner wants the putting view to work like the putting screens in commercial golf sims, with GSPro as the reference he knows. Use it for **conventions** only. Our own art, colors and layout; no GSPro assets, branding or copied screens.
+
+- **Slope grid:** a grid laid over the green, with dashes on the grid lines that flow downhill. Faster, denser dashes mean steeper slope, colored by steepness. Readable from 8 ft. Toggleable: off = honest practice. Replaces the plain "slope arrows / heat map" idea below.
+- **Flag:** pin and flag at the cup, with the distance to the hole always on screen.
+- **Aim point marker:** a marker on the green where the putt is aimed, moved with the arrow keys. A line from the ball to it, its offset from the hole (e.g. "2 cups left"), and the putt starts along that line (see Aim). Default: at the hole.
+- **Camera:** behind the ball, looking at the hole, high enough to see the break.
+- **Shot card:** ball speed, start line vs. aim, distance rolled and the result, big enough to read from 8 ft.
+- Built in SceneKit behind the render protocol; the grid and markers come from the green's height field, not from art.
+
 ## Modes
 
 ### 1. Distance drill (Phase 1)
@@ -73,7 +84,7 @@ The mat's target line (defined by the markers) is "straight." On screen, the gol
 - A course is 18 greens. Each hole places the ball at a random spot within a distance band (e.g. 8–45 ft, configurable).
 - Hole out in as few strokes as possible. Scorecard vs. "par 2" per hole.
 - After a putt stops, the next putt starts from where the ball stopped, with the aim reset toward the cup.
-- Green reading aids: slope arrows / heat map, toggleable. Off = honest practice.
+- Green reading aids: the slope grid (see Look on the TV), toggleable. Off = honest practice.
 - Courses come from:
   - The procedural generator (Phase 2)
   - JSON files the owner uploads (Phase 2, format in `PHYSICS.md`)
