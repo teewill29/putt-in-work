@@ -28,7 +28,7 @@ jobs:
     name: PuttCore tests (Linux)
     runs-on: ubuntu-latest
     container: swift:6.0-noble
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -37,7 +37,8 @@ jobs:
           key: puttcore-linux-swift6.0-${{ hashFiles('Packages/PuttCore/Package.swift', 'Packages/PuttCore/Package.resolved') }}-${{ github.sha }}
           restore-keys: puttcore-linux-swift6.0-${{ hashFiles('Packages/PuttCore/Package.swift', 'Packages/PuttCore/Package.resolved') }}-
       - name: swift test
-        run: swift test --package-path Packages/PuttCore
+        # Release: the rendered-clip tracker tests are far too slow in a debug build.
+        run: swift test -c release -Xswiftc -enable-testing --package-path Packages/PuttCore
 
   bridge-core-linux:
     name: Bridge C++ core (Linux)

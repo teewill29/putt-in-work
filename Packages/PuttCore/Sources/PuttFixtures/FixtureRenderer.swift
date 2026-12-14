@@ -31,6 +31,19 @@ public struct LumaFrame: Sendable {
     public subscript(x: Int, y: Int) -> UInt8 { pixels[y * width + x] }
 }
 
+/// A printed line on the mat, running along x (a putting mat's alignment line).
+public struct FixtureMatLine: Equatable, Codable, Sendable {
+    public var y: Double
+    public var widthM: Double
+    public var luma: Double
+
+    public init(y: Double, widthM: Double, luma: Double) {
+        self.y = y
+        self.widthM = widthM
+        self.luma = luma
+    }
+}
+
 /// Everything needed to render a synthetic putt clip.
 public struct FixtureSpec: Codable, Sendable {
     public var name: String
@@ -61,6 +74,8 @@ public struct FixtureSpec: Codable, Sendable {
     public var seed: UInt64 = 1
     /// Render only this part of the sensor (the tracking zone). nil = full frame.
     public var crop: PixelRect?
+    /// Printed lines on the mat.
+    public var matLines: [FixtureMatLine]?
 
     public init(name: String, camera: FixtureCamera, ball: BallMotion, putter: PutterMotion?, fps: Double,
                 frameCount: Int, startTimeSec: Double, exposureSec: Double) {
@@ -121,6 +136,25 @@ public struct FixtureRenderer: Sendable {
                 let coarse = valueNoise(Double(x), Double(y), scale: 6, seed: spec.seed &+ 11) - 0.5
                 let fine = latticeHash(x, y, spec.seed &+ 23) - 0.5
                 bg[j * a.width + i] = Float(spec.carpetLuma + amp * (1.2 * coarse + 0.8 * fine))
+            }
+        }
+        if let lines = spec.matLines, !lines.isEmpty {
+            // Area-weighted coverage of each line across the pixel's footprint on the mat.
+            let cam = spec.camera
+            for j in 0..<a.height {
+                for i in 0..<a.width {
+                    let dir = cam.ray(u: Double(a.x + i), v: Double(a.y + j))
+                    guard dir.z < -1e-9 else { continue }
+                    let tg = -cam.position.z / dir.z
+                    let gy = cam.position.y + dir.y * tg
+                    let footprint = tg / cam.fx
+                    var v = Double(bg[j * a.width + i])
+                    for l in lines {
+                        let cover = max(0, min(1, (l.widthM / 2 - abs(gy - l.y)) / footprint + 0.5))
+                        if cover > 0 { v += (l.luma - v) * cover }
+                    }
+                    bg[j * a.width + i] = Float(v)
+                }
             }
         }
         background = bg

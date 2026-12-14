@@ -14,6 +14,8 @@ public struct TapeCrossSpec: Sendable {
     public var armLength: Double
     /// Which arms exist: strip 0 −/+, strip 1 −/+ (for testing L- and T-shapes).
     public var arms: [Bool] = [true, true, true, true]
+    /// Half-length of the second strip, if different (a printed line crossed by a short tick).
+    public var secondArmLength: Double?
 
     public init(centerX: Double, centerY: Double, angleRad: Double, stripWidth: Double, armLength: Double) {
         self.centerX = centerX
@@ -32,8 +34,9 @@ public struct TapeCrossSpec: Sendable {
             guard abs(s) <= stripWidth / 2 else { continue }
             // The overlap square always exists; arms extend from it.
             if abs(t) <= stripWidth / 2 { return true }
-            if t < 0 && arms[2 * k] && t >= -armLength { return true }
-            if t > 0 && arms[2 * k + 1] && t <= armLength { return true }
+            let len = k == 1 ? (secondArmLength ?? armLength) : armLength
+            if t < 0 && arms[2 * k] && t >= -len { return true }
+            if t > 0 && arms[2 * k + 1] && t <= len { return true }
         }
         return false
     }

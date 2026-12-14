@@ -4,7 +4,8 @@ import PuttCore
 import SwiftUI
 
 /// Mat setup (TRACKING.md section 3): the camera picture on the Mac's screen; the golfer clicks
-/// each tape cross in order, the app measures its exact center, then fits the mat and camera pose.
+/// each reference mark in order (tape crosses, or the putting mat's printed line crossings), the
+/// app measures its exact center, then fits the mat and camera pose.
 @MainActor
 final class MatSetupSession: ObservableObject {
     enum Phase: Equatable {
@@ -28,24 +29,34 @@ final class MatSetupSession: ObservableObject {
 
     /// Nil: camera view only, for placing the crosses.
     let layout: MarkerLayout?
+    let style: MarkerStyle
+    /// Click order.
+    let labels: [String]
+    let shortLabels: [String]
     let source: LiveFrameSource
     private let grabber = MatFrameGrabber()
     private let cameraID: String
     private let cameraName: String
     private var lens: LensCalibration?
 
-    static let count = MatCalibration.labels.count
+    var count: Int { labels.count }
 
-    init?(cameraID: String, layout: MarkerLayout?) {
+    init?(cameraID: String, layout: MarkerLayout?, style: MarkerStyle) {
         guard let device = AVCaptureDevice(uniqueID: cameraID) else { return nil }
-        if let layout, layout.positions.count != Self.count { return nil }
+        let n = layout?.positions.count ?? (style == .tapeCrosses ? MatCalibration.labels.count : 0)
+        if style == .tapeCrosses, n != MatCalibration.labels.count { return nil }
         self.cameraID = cameraID
         cameraName = device.localizedName
         self.layout = layout
+        self.style = style
+        labels = style.labels(count: n)
+        shortLabels = style.shortLabels(count: n)
         source = LiveFrameSource(device: device)
     }
 
-    var nextLabel: String? { crosses.count < Self.count ? MatCalibration.labels[crosses.count] : nil }
+    var nextLabel: String? { crosses.count < count ? labels[crosses.count] : nil }
+
+    private var markName: String { style == .printedMat ? "mark" : "cross" }
 
     func start() {
         grabber.onPreview = { [weak self] cg, w, h in
@@ -74,8 +85,15 @@ final class MatSetupSession: ObservableObject {
         guard phase == .starting else { return }
         if layout == nil {
             phase = .placing
-            message = "Put each cross inside its yellow box: the whole cross on black blanket, nothing else of the room in the picture. "
-                + "A → B is the putting direction. Then measure the 10 distances and type them in."
+            switch style {
+            case .tapeCrosses:
+                message = "Put each cross inside its yellow box: the whole cross on black blanket, nothing else of the room in the picture. "
+                    + "A → B is the putting direction. Then measure the 10 distances and type them in."
+            case .printedMat:
+                message = "Move the camera until both printed lines run across the picture, left to right, with the ball's spot "
+                    + "near the left edge and at least two foot marks (ideally 2, 3 and 4 ft) well inside the picture. "
+                    + "Nothing of the arm, desk or your feet on the mat in view. Then measure and type in the distances."
+            }
             return
         }
         guard let cal = CalibrationStore.load(cameraID: cameraID, width: w, height: h), cal.isUsable else {
@@ -84,19 +102,21 @@ final class MatSetupSession: ObservableObject {
         }
         lens = cal
         phase = .clicking
-        message = "Click the middle of cross A."
+        message = style == .printedMat
+            ? "Click where each foot mark crosses a line. Top line first, starting with the mark nearest the ball. Click the \(labels[0])."
+            : "Click the middle of cross A."
     }
 
     func click(at p: CGPoint) {
         guard phase == .clicking, let label = nextLabel else { return }
         let guess = Vec2(Double(p.x), Double(p.y))
         if let i = crosses.firstIndex(where: { ($0 - guess).length < 80 }) {
-            message = "That's cross \(MatCalibration.labels[i]) again. Click cross \(label)."
+            message = "That's the \(labels[i]) again. Click the \(label)."
             return
         }
         phase = .measuring
-        message = "Measuring cross \(label)…"
-        grabber.measureCrosses(near: [guess], lens: lens?.intrinsics) { [weak self] results in
+        message = "Measuring the \(label)…"
+        grabber.measureCrosses(near: [guess], lens: lens?.intrinsics, config: style.finderConfig) { [weak self] results in
             Task { @MainActor in self?.measured(results[0], label: label) }
         }
     }
@@ -106,12 +126,12 @@ final class MatSetupSession: ObservableObject {
         phase = .clicking
         switch r {
         case .failure(let e):
-            message = "\(e.description) Click the middle of cross \(label)."
+            message = "\(e.description) Click the middle of the \(label)."
         case .success(let m):
             crosses.append(m.center)
             let shaky = m.spreadPx > 0.6 ? String(format: " (picture moved %.1f px between frames: is the tripod steady?)", m.spreadPx) : ""
             if let next = nextLabel {
-                message = "Cross \(label) found\(shaky). Click the middle of cross \(next)."
+                message = "Found the \(label)\(shaky). Click the \(next)."
             } else {
                 solve(note: shaky)
             }
@@ -124,7 +144,8 @@ final class MatSetupSession: ObservableObject {
                                     cameraID: cameraID, cameraName: cameraName, createdAt: Date()) {
         case .failure(let e):
             message = e.description + " Press Delete to undo clicks."
-        case .success(let m):
+        case .success(var m):
+            m.markerStyle = style
             result = m
             phase = .solved
             var lines = [Self.summary(m)]
@@ -132,11 +153,11 @@ final class MatSetupSession: ObservableObject {
             case .good:
                 lines.append("Return saves it.")
             case .fair:
-                lines.append("Usable, but a distance is probably off by about 1/8 in, or a cross was clicked out of order. "
+                lines.append("Usable, but a distance is probably off by about 1/8 in, or a \(markName) was clicked out of order. "
                              + "Return saves anyway; re-measuring is better.")
             case .poor:
-                lines.append("The crosses don't match the distances. Check the click order (A, B, C, D, E) "
-                             + "and re-measure. Delete undoes the last click.")
+                lines.append("The \(markName)s don't match the distances. Check the click order ("
+                             + labels.joined(separator: ", ") + ") and re-measure. Delete undoes the last click.")
             }
             if !note.isEmpty { lines.append(note) }
             message = lines.joined(separator: "\n")
@@ -144,7 +165,7 @@ final class MatSetupSession: ObservableObject {
     }
 
     static func summary(_ m: MatCalibration) -> String {
-        String(format: "Camera height %@ above the mat, tilted %.1f° from straight down. Crosses fit within %.2f px (%@).",
+        String(format: "Camera height %@ above the mat, tilted %.1f° from straight down. Marks fit within %.2f px (%@).",
                MeasuredLength.feetInchesText(meters: m.cameraHeightM), Units.degrees(fromRadians: m.tiltRad),
                m.reprojectionRmsPx, m.quality.rawValue)
     }
@@ -154,7 +175,7 @@ final class MatSetupSession: ObservableObject {
         crosses.removeLast()
         result = nil
         phase = .clicking
-        message = "Click the middle of cross \(nextLabel ?? "A")."
+        message = "Click the \(nextLabel ?? labels.first ?? "first mark")."
     }
 
     func save() {
@@ -179,8 +200,9 @@ final class MatSetupController {
     private let onClose: () -> Void
     private var closed = false
 
-    static func start(cameraID: String, layout: MarkerLayout?, onClose: @escaping () -> Void) -> MatSetupController? {
-        guard let session = MatSetupSession(cameraID: cameraID, layout: layout) else { return nil }
+    static func start(cameraID: String, layout: MarkerLayout?, style: MarkerStyle,
+                      onClose: @escaping () -> Void) -> MatSetupController? {
+        guard let session = MatSetupSession(cameraID: cameraID, layout: layout, style: style) else { return nil }
         let c = MatSetupController(session: session, onClose: onClose)
         c.open()
         return c
@@ -264,7 +286,7 @@ struct MatSetupView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             picture
-            Text("Click = place the next cross · Delete = undo · Return = save · Esc = close · \(session.cameraLine)")
+            Text("Click = the next mark · Delete = undo · Return = save · Esc = close · \(session.cameraLine)")
                 .font(.callout)
                 .foregroundColor(.secondary)
         }
@@ -275,8 +297,8 @@ struct MatSetupView: View {
     private var headline: String {
         switch session.phase {
         case .starting: return "Opening the camera…"
-        case .placing: return "Camera view: place the crosses"
-        case .clicking, .measuring: return "Click cross \(session.nextLabel ?? "")"
+        case .placing: return session.style == .printedMat ? "Camera view: line up the mat" : "Camera view: place the crosses"
+        case .clicking, .measuring: return "Click the \(session.nextLabel ?? "")"
         case .solved: return session.result?.quality.usable == true ? "Mat solved: Return to save" : "Doesn't fit: check and redo"
         case .saved: return "Mat saved"
         case .failed(let why): return why
@@ -325,7 +347,7 @@ struct MatSetupView: View {
         let found = session.crosses
         // Suggested spots for the crosses still to place.
         let placing = session.phase == .placing
-        for (i, z) in Self.zones.enumerated() where i >= found.count {
+        for (i, z) in Self.zones.enumerated() where i >= found.count && session.style == .tapeCrosses {
             let c = CGPoint(x: z.x * size.width, y: z.y * size.height)
             let r: CGFloat = size.width * 0.05
             let rect = CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)
@@ -341,7 +363,7 @@ struct MatSetupView: View {
             path.move(to: CGPoint(x: c.x, y: c.y - 18)); path.addLine(to: CGPoint(x: c.x, y: c.y + 18))
             path.addEllipse(in: CGRect(x: c.x - 10, y: c.y - 10, width: 20, height: 20))
             ctx.stroke(path, with: .color(.green), lineWidth: 2)
-            ctx.draw(Text(MatCalibration.labels[i]).font(.system(size: 26, weight: .heavy)).foregroundColor(.green),
+            ctx.draw(Text(i < session.shortLabels.count ? session.shortLabels[i] : "").font(.system(size: 26, weight: .heavy)).foregroundColor(.green),
                      at: CGPoint(x: c.x + 28, y: c.y - 24))
         }
         if found.count >= 2 {

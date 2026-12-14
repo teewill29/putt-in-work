@@ -80,6 +80,22 @@ final class PrintedMatTests: XCTestCase {
         }
     }
 
+    func testMarkerStyleIsSavedAndKept() throws {
+        let cam = PrintedMarkFinderTests.overhead(heightIn: 57, centerFt: 2.5, spacingM: 0.056)
+        let truth = PrintedMarkFinderTests.crossings(spacingM: 0.056, ticksFt: [2, 3])
+        let px = truth.map { cam.project($0.x, $0.y) }
+        let layout = try MarkerLayout.printedMat(lineSpacingM: 0.056, tickPositionsM: [0, 0.3048]).get()
+        var mat = try MatCalibration.solve(layout: layout, crossesPx: px, lens: cam.lens, lensCreatedAt: Date(timeIntervalSince1970: 0),
+                                           cameraID: "c", cameraName: "c", createdAt: Date(timeIntervalSince1970: 0)).get()
+        XCTAssertEqual(mat.style, .tapeCrosses)
+        mat.markerStyle = .printedMat
+        XCTAssertEqual(mat.markerLabels, ["top line, mark 1", "top line, mark 2", "bottom line, mark 1", "bottom line, mark 2"])
+        let back = try MatCalibration.decode(mat.jsonData())
+        XCTAssertEqual(back.style, .printedMat)
+        let moved = try mat.refitted(crossesPx: px.map { $0 + Vec2(3, 1) }, lens: cam.lens, at: Date()).get()
+        XCTAssertEqual(moved.style, .printedMat)
+    }
+
     func testPrintedMatLayout() throws {
         let l = try MarkerLayout.printedMat(lineSpacingM: 0.06, tickPositionsM: [0.6, 0.9, 1.2]).get()
         XCTAssertEqual(l.positions.count, 6)
@@ -89,5 +105,91 @@ final class PrintedMatTests: XCTestCase {
         XCTAssertEqual(l.positions[5].y, 0.06)
         XCTAssertThrowsError(try MarkerLayout.printedMat(lineSpacingM: 0.06, tickPositionsM: [0.6]).get())
         XCTAssertThrowsError(try MarkerLayout.printedMat(lineSpacingM: 0.06, tickPositionsM: [0.9, 0.6]).get())
+    }
+}
+
+/// The finder on a rendered putting mat: two thin printed lines, short tick marks at each foot,
+/// a printed number between the lines, seen from overhead through a distorting lens.
+final class PrintedMarkFinderTests: XCTestCase {
+    static let inch = 0.0254
+
+    /// Crossings in mat coordinates: line 1 (y = 0) at each foot mark, then line 2 (y = spacing).
+    static func crossings(spacingM: Double, ticksFt: [Double]) -> [Vec2] {
+        ticksFt.map { Vec2($0 * 12 * inch, 0) } + ticksFt.map { Vec2($0 * 12 * inch, spacingM) }
+    }
+
+    static func render(_ cam: DownCamera, spacingM: Double, ticksFt: [Double], lineWidthM: Double,
+                       tickHalfM: Double, noise: Double = 2.5) -> GrayImage {
+        var specs: [TapeCrossSpec] = []
+        for c in crossings(spacingM: spacingM, ticksFt: ticksFt) {
+            var s = TapeCrossSpec(centerX: c.x, centerY: c.y, angleRad: 0, stripWidth: lineWidthM, armLength: 6 * inch)
+            s.secondArmLength = tickHalfM
+            specs.append(s)
+        }
+        // The printed foot number between the lines, a little past each mark.
+        for f in ticksFt {
+            var n = TapeCrossSpec(centerX: f * 12 * inch + 0.3 * inch, centerY: spacingM / 2, angleRad: 0,
+                                  stripWidth: 0.25 * inch, armLength: 0.12 * inch)
+            n.secondArmLength = 0.12 * inch
+            specs.append(n)
+        }
+        let regions = crossings(spacingM: spacingM, ticksFt: ticksFt).map { c -> (Int, Int, Int, Int) in
+            let p = cam.project(c.x, c.y)
+            return (Int(p.x) - 175, Int(p.y) - 175, Int(p.x) + 175, Int(p.y) + 175)
+        }
+        let px = TapeCrossRenderer.render(width: cam.width, height: cam.height, crosses: specs, regions: regions,
+                                          pixelToPlane: { cam.toPlane($0, $1) }, matLuma: 20, tapeLuma: 200,
+                                          noiseSigma: noise, supersample: 3)
+        return GrayImage(width: cam.width, height: cam.height, bytesPerRow: cam.width, pixels: px)!
+    }
+
+    static func overhead(heightIn: Double, centerFt: Double, spacingM: Double) -> DownCamera {
+        var cam = DownCamera()
+        cam.center = (x: centerFt * 12 * inch, y: spacingM / 2 + 0.01, z: heightIn * inch)
+        cam.tiltX = 0.02
+        cam.tiltY = -0.015
+        cam.yaw = 0.03
+        return cam
+    }
+
+    func testFindsPrintedCrossingsToSubPixel() throws {
+        let inch = Self.inch
+        for (lineW, label) in [(3.0, "3 mm lines"), (2.0, "2 mm lines")] {
+            let spacing = 2.2 * inch, ticks = [2.0, 3, 4]
+            let cam = Self.overhead(heightIn: 57, centerFt: 2.5, spacingM: spacing)
+            let img = Self.render(cam, spacingM: spacing, ticksFt: ticks, lineWidthM: lineW / 1000, tickHalfM: 0.5 * inch)
+            var worst = 0.0
+            var found: [Vec2] = []
+            for (i, c) in Self.crossings(spacingM: spacing, ticksFt: ticks).enumerated() {
+                let truth = cam.project(c.x, c.y)
+                // A click a few pixels off.
+                let click = truth + Vec2(Double(i % 3) * 4 - 4, Double(i % 2) * 6 - 3)
+                let r = TapeCrossFinder.find(in: img, near: click, lens: cam.lens, config: .printedMat)
+                guard case .success(let x) = r else { return XCTFail("\(label) crossing \(i): \(r)") }
+                worst = max(worst, (x.centerPx - truth).length)
+                found.append(x.centerPx)
+            }
+            print(String(format: "printed crossings, %@: worst %.3f px", label, worst))
+            XCTAssertLessThan(worst, 0.3, label)
+
+            // End to end: the mat from the found crossings and the tape readings.
+            let layout = try MarkerLayout.printedMat(lineSpacingM: spacing, tickPositionsM: [0, 12 * inch, 24 * inch]).get()
+            let mat = try MatCalibration.solve(layout: layout, crossesPx: found, lens: cam.lens, lensCreatedAt: Date(),
+                                               cameraID: "t", cameraName: "t", createdAt: Date()).get()
+            XCTAssertEqual(mat.quality, .good, label)
+            XCTAssertEqual(mat.cameraHeightM, 57 * inch, accuracy: 0.01, label)
+        }
+    }
+
+    func testRejectsAPlainLine() {
+        let inch = Self.inch
+        let spacing = 2.2 * inch
+        let cam = Self.overhead(heightIn: 57, centerFt: 2.5, spacingM: spacing)
+        let img = Self.render(cam, spacingM: spacing, ticksFt: [2, 3, 4], lineWidthM: 0.003, tickHalfM: 0.5 * inch)
+        // Halfway between two marks there's only the line.
+        let p = cam.project(2.5 * 12 * inch, 0)
+        if case .success = TapeCrossFinder.find(in: img, near: p, lens: cam.lens, config: .printedMat) {
+            XCTFail("found a crossing on a plain line")
+        }
     }
 }

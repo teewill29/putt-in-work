@@ -37,6 +37,13 @@ public struct MatCalibration: Codable, Equatable, Sendable {
     /// How far the crosses are from where the fitted mat puts them (pixels).
     public var reprojectionRmsPx: Double
     public var reprojectionWorstPx: Double
+    /// What the reference points are. Nil (older files) = tape crosses.
+    public var markerStyle: MarkerStyle?
+
+    public var style: MarkerStyle { markerStyle ?? .tapeCrosses }
+
+    /// Names of the reference points, in click order.
+    public var markerLabels: [String] { style.labels(count: crossesPx.count) }
 
     public var cameraHeightM: Double { pose.cameraPosition.z }
 
@@ -85,7 +92,7 @@ public struct MatCalibration: Codable, Equatable, Sendable {
                                      cameraID: cameraID, cameraName: cameraName, width: lens.width, height: lens.height,
                                      lensCreatedAt: lensCreatedAt, layout: layout, crossesM: mat, crossesPx: crossesPx,
                                      homography: h, pose: pose, reprojectionRmsPx: rms,
-                                     reprojectionWorstPx: errs.max() ?? 0)
+                                     reprojectionWorstPx: errs.max() ?? 0, markerStyle: nil)
             return .success(cal)
         }
         return .failure(PuttError("The fitted camera is below the mat: the crosses were clicked out of order."))
@@ -97,6 +104,7 @@ public struct MatCalibration: Codable, Equatable, Sendable {
                              cameraID: cameraID, cameraName: cameraName, createdAt: createdAt).map {
             var c = $0
             c.checkedAt = date
+            c.markerStyle = markerStyle
             return c
         }
     }
@@ -117,6 +125,41 @@ public struct MatCalibration: Codable, Equatable, Sendable {
         let d = JSONDecoder()
         d.dateDecodingStrategy = .iso8601
         return try d.decode(MatCalibration.self, from: data)
+    }
+}
+
+/// The kind of reference marks on the mat.
+public enum MarkerStyle: String, Codable, Sendable, CaseIterable {
+    /// 5 tape crosses, A–E, with the 10 distances between them measured.
+    case tapeCrosses
+    /// A putting mat's two printed lines crossed by its printed foot marks; the line spacing
+    /// and the marks' distances from the first one measured (`MarkerLayout.printedMat`).
+    case printedMat
+
+    public var finderConfig: TapeCrossFinder.Config {
+        self == .printedMat ? .printedMat : TapeCrossFinder.Config()
+    }
+
+    /// Click order. Printed mat: the line nearer the top of the picture first, each line's
+    /// marks from the one nearest the ball.
+    public func labels(count: Int) -> [String] {
+        switch self {
+        case .tapeCrosses:
+            return Array(MatCalibration.labels.prefix(count))
+        case .printedMat:
+            let perLine = count / 2
+            return (0..<count).map { i in "\(i < perLine ? "top" : "bottom") line, mark \(i % perLine + 1)" }
+        }
+    }
+
+    /// Short labels for drawing on the picture.
+    public func shortLabels(count: Int) -> [String] {
+        switch self {
+        case .tapeCrosses: return labels(count: count)
+        case .printedMat:
+            let perLine = count / 2
+            return (0..<count).map { i in "\(i < perLine ? "T" : "B")\(i % perLine + 1)" }
+        }
     }
 }
 

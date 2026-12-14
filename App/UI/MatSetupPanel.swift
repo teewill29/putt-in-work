@@ -6,9 +6,18 @@ import SwiftUI
 final class MatSetupPanelModel: ObservableObject {
     static let pairs: [(Int, Int)] = [(0, 1), (0, 2), (0, 3), (0, 4), (1, 2), (1, 3), (1, 4), (2, 3), (2, 4), (3, 4)]
     private static let key = "mat.distanceTexts"
+    private static let printedKey = "mat.printedTexts"
+    private static let styleKey = "mat.style"
 
     @Published var texts: [String] {
         didSet { UserDefaults.standard.set(texts, forKey: Self.key) }
+    }
+    /// Putting mat: line spacing, mark 1 → mark 2, mark 1 → mark 3 (optional).
+    @Published var printedTexts: [String] {
+        didSet { UserDefaults.standard.set(printedTexts, forKey: Self.printedKey) }
+    }
+    @Published var style: MarkerStyle {
+        didSet { UserDefaults.standard.set(style.rawValue, forKey: Self.styleKey) }
     }
     @Published var running = false
     @Published var message = ""
@@ -20,6 +29,45 @@ final class MatSetupPanelModel: ObservableObject {
     init() {
         let stored = UserDefaults.standard.stringArray(forKey: Self.key) ?? []
         texts = stored.count == Self.pairs.count ? stored : Array(repeating: "", count: Self.pairs.count)
+        let printed = UserDefaults.standard.stringArray(forKey: Self.printedKey) ?? []
+        printedTexts = printed.count == 3 ? printed : ["", "", ""]
+        style = UserDefaults.standard.string(forKey: Self.styleKey).flatMap(MarkerStyle.init(rawValue:)) ?? .printedMat
+    }
+
+    var printedParsed: [Double?] { printedTexts.map { MeasuredLength.meters(from: $0) } }
+
+    /// The putting mat's crossings from the three readings (the third may be blank: 2 marks).
+    var printedLayout: Result<MarkerLayout, PuttError>? {
+        let p = printedParsed
+        guard let spacing = p[0], let d12 = p[1] else { return nil }
+        if !printedTexts[2].trimmingCharacters(in: .whitespaces).isEmpty {
+            guard let d13 = p[2] else { return .failure(PuttError("Mark 1 → mark 3 isn't a length I can read.")) }
+            return MarkerLayout.printedMat(lineSpacingM: spacing, tickPositionsM: [0, d12, d13])
+        }
+        return MarkerLayout.printedMat(lineSpacingM: spacing, tickPositionsM: [0, d12])
+    }
+
+    var printedText: (String, Bool) {
+        guard let l = printedLayout else {
+            return ("Type the line spacing and mark 1 → mark 2 (mark 1 → mark 3 too if a third mark is in view).", false)
+        }
+        switch l {
+        case .failure(let e): return (e.description, false)
+        case .success(let l):
+            let n = l.positions.count
+            return ("\(n) crossings to click: top line marks 1–\(n / 2), then bottom line marks 1–\(n / 2).", true)
+        }
+    }
+
+    /// The layout for the chosen style, if it's complete and consistent.
+    var readyLayout: MarkerLayout? {
+        switch style {
+        case .tapeCrosses:
+            if case .success(let l)? = layout, l.isConsistent { return l }
+        case .printedMat:
+            if case .success(let l)? = printedLayout { return l }
+        }
+        return nil
     }
 
     static func pairName(_ k: Int) -> String {
@@ -59,8 +107,8 @@ final class MatSetupPanelModel: ObservableObject {
     }
 
     func start(cameraID: String) {
-        guard controller == nil, !running, case .success(let l)? = layout, l.isConsistent else { return }
-        controller = MatSetupController.start(cameraID: cameraID, layout: l) { [weak self] in
+        guard controller == nil, !running, let l = readyLayout else { return }
+        controller = MatSetupController.start(cameraID: cameraID, layout: l, style: style) { [weak self] in
             guard let self else { return }
             if case .saved(let path)? = self.controller?.session.phase, let m = self.controller?.session.result {
                 self.message = "Saved \(path)\n" + MatSetupSession.summary(m)
@@ -82,7 +130,7 @@ final class MatSetupPanelModel: ObservableObject {
     /// The camera picture with the suggested cross positions, before any distances exist.
     func showCamera(cameraID: String) {
         guard controller == nil, !running else { return }
-        controller = MatSetupController.start(cameraID: cameraID, layout: nil) { [weak self] in
+        controller = MatSetupController.start(cameraID: cameraID, layout: nil, style: style) { [weak self] in
             self?.controller = nil
             self?.running = false
         }
@@ -112,12 +160,12 @@ final class MatSetupPanelModel: ObservableObject {
             return
         }
         running = true
-        message = "Checking the crosses…"
+        message = "Checking the marks…"
         checkSource = src
         checkGrabber = grabber
         // Let exposure settle, then measure.
         grabber.afterFrames(45) {
-            grabber.measureCrosses(near: mat.crossesPx, lens: lens.intrinsics, frames: 6) { results in
+            grabber.measureCrosses(near: mat.crossesPx, lens: lens.intrinsics, frames: 6, config: mat.style.finderConfig) { results in
                 let found: [Vec2?] = results.map { if case .success(let m) = $0 { return m.center } else { return nil } }
                 let outcome = MatCheck.evaluate(mat, foundPx: found, lens: lens.intrinsics, at: Date())
                 Task { @MainActor [weak self] in self?.finishCheck(outcome, mat: mat, cameraID: cameraID) }
@@ -135,20 +183,21 @@ final class MatSetupPanelModel: ObservableObject {
             var m = mat
             m.checkedAt = Date()
             try? CalibrationStore.saveMat(m)
-            message = String(format: "Nothing moved (crosses within %.2f px). Ready.", shift)
+            message = String(format: "Nothing moved (marks within %.2f px). Ready.", shift)
         case .cameraMoved(let shift, let updated):
             do {
                 try CalibrationStore.saveMat(updated)
-                message = String(format: "The camera moved %.1f px. Re-fitted from the crosses and saved (fit %.2f px). Ready.\n",
+                message = String(format: "The camera moved %.1f px. Re-fitted from the marks and saved (fit %.2f px). Ready.\n",
                                  shift, updated.reprojectionRmsPx) + MatSetupSession.summary(updated)
             } catch {
                 message = "Couldn't save: \(error.localizedDescription)"
             }
         case .crossesMoved(let rms):
-            message = String(format: "The crosses moved relative to each other (fit %.1f px): the blanket or tape shifted. "
-                             + "Re-measure the distances and set the mat up again.", rms)
+            message = String(format: "The marks moved relative to each other (fit %.1f px): the mat shifted or stretched. "
+                             + "Flatten it, re-measure the distances and set the mat up again.", rms)
         case .missing(let idx):
-            message = "Couldn't find cross " + idx.map { MatCalibration.labels[$0] }.joined(separator: ", ")
+            let names = mat.markerLabels
+            message = "Couldn't find the " + idx.map { $0 < names.count ? names[$0] : "#\($0 + 1)" }.joined(separator: ", ")
                 + ". Is something covering it, or did the camera move a lot? Set the mat up again if it moved."
         }
         refresh(cameraID: cameraID)
@@ -162,33 +211,16 @@ struct MatSetupPanel: View {
     @State private var selectedCamera = ""
 
     var body: some View {
-        GroupBox("Mat setup (tape crosses)") {
+        GroupBox("Mat setup") {
             VStack(alignment: .leading, spacing: 10) {
-                Text("""
-                Do this once after the camera, blanket and crosses are in place (see calibration/tape-cross-setup.png). \
-                "Show camera" shows the picture for placing them. \
-                Type the 10 center-to-center distances, then click each cross in the camera picture: A, B, C, D, E. \
-                A → B is the putting direction. Each session, "Check mat" confirms nothing moved.
-                """)
-                .font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
-                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
-                    ForEach(0..<5, id: \.self) { row in
-                        GridRow {
-                            pairLabel(row)
-                            input(row)
-                            parsedText(row)
-                            pairLabel(row + 5)
-                            input(row + 5)
-                            parsedText(row + 5)
-                        }
-                    }
+                Picker("Reference marks", selection: $model.style) {
+                    Text("Putting mat (printed foot marks)").tag(MarkerStyle.printedMat)
+                    Text("Tape crosses").tag(MarkerStyle.tapeCrosses)
                 }
-                let status = model.layoutText
-                let ok = status.1
-                Text(status.0)
-                    .foregroundColor(ok ? .green : (model.layout == nil ? .secondary : .red))
-                    .fixedSize(horizontal: false, vertical: true)
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 520)
+                .disabled(model.running)
+                if model.style == .printedMat { printedSection } else { tapeSection }
                 HStack {
                     Picker("Camera", selection: $selectedCamera) {
                         ForEach(cameras.cameras) { Text($0.name).tag($0.id) }
@@ -196,8 +228,8 @@ struct MatSetupPanel: View {
                     .frame(maxWidth: 360)
                     Button("Show camera") { model.showCamera(cameraID: selectedCamera) }
                         .disabled(selectedCamera.isEmpty || cameras.status != .authorized || model.running)
-                    Button("Click the crosses…") { model.start(cameraID: selectedCamera) }
-                        .disabled(!ok || selectedCamera.isEmpty || cameras.status != .authorized || model.running)
+                    Button(model.style == .printedMat ? "Click the marks…" : "Click the crosses…") { model.start(cameraID: selectedCamera) }
+                        .disabled(model.readyLayout == nil || selectedCamera.isEmpty || cameras.status != .authorized || model.running)
                     Button("Check mat") { model.check(cameraID: selectedCamera) }
                         .disabled(model.saved == nil || selectedCamera.isEmpty || cameras.status != .authorized || model.running)
                     Spacer()
@@ -226,6 +258,60 @@ struct MatSetupPanel: View {
             if !ids.contains(selectedCamera) { selectedCamera = ids.first ?? "" }
         }
         .onChange(of: selectedCamera) { model.refresh(cameraID: $0) }
+    }
+
+    @ViewBuilder private var printedSection: some View {
+        Text("""
+        Do this once after the mat and camera are in place. "Show camera" shows the picture for lining up the mat. \
+        Measure center to center with a ruler, to 1/16 in: the gap between the two printed lines, and along one line \
+        from mark 1 (the foot mark nearest the ball, usually 2 ft) to mark 2 and to mark 3. Then click each crossing \
+        of a mark and a line: top line marks 1, 2, 3, then bottom line marks 1, 2, 3. Each session, "Check mat" confirms nothing moved.
+        """)
+        .font(.callout)
+        .fixedSize(horizontal: false, vertical: true)
+        Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
+            ForEach(0..<3, id: \.self) { k in
+                GridRow {
+                    Text(["Line spacing", "Mark 1 → mark 2", "Mark 1 → mark 3"][k]).font(.body.bold())
+                    TextField(k == 2 ? "inches (optional)" : "inches", text: $model.printedTexts[k]).frame(width: 150)
+                    let m = model.printedParsed[k]
+                    Text(m.map { MeasuredLength.inchesText(meters: $0) } ?? (model.printedTexts[k].isEmpty ? "" : "?"))
+                        .foregroundColor(m == nil ? .red : .secondary)
+                        .frame(width: 110, alignment: .leading)
+                }
+            }
+        }
+        let status = model.printedText
+        Text(status.0)
+            .foregroundColor(status.1 ? .green : (model.printedLayout == nil ? .secondary : .red))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var tapeSection: some View {
+        Text("""
+        Do this once after the camera, blanket and crosses are in place (see calibration/tape-cross-setup.png). \
+        "Show camera" shows the picture for placing them. \
+        Type the 10 center-to-center distances, then click each cross in the camera picture: A, B, C, D, E. \
+        A → B is the putting direction. Each session, "Check mat" confirms nothing moved.
+        """)
+        .font(.callout)
+        .fixedSize(horizontal: false, vertical: true)
+        Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
+            ForEach(0..<5, id: \.self) { row in
+                GridRow {
+                    pairLabel(row)
+                    input(row)
+                    parsedText(row)
+                    pairLabel(row + 5)
+                    input(row + 5)
+                    parsedText(row + 5)
+                }
+            }
+        }
+        let status = model.layoutText
+        Text(status.0)
+            .foregroundColor(status.1 ? .green : (model.layout == nil ? .secondary : .red))
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func pairLabel(_ k: Int) -> some View {

@@ -30,8 +30,22 @@ public enum TapeCrossFinder {
         /// Edge samples needed on every arm.
         public var minSamplesPerArm = 4
         public var maxLineRmsPx = 0.8
+        /// Edge samples stop this far before each arm's end (torn tape ends are ragged).
+        public var armEndMarginPx = 12.0
+        /// Spacing of edge samples along each arm.
+        public var sampleStepPx = 1.5
 
         public init() {}
+
+        /// The crossing of a putting mat's thin printed line with a short printed tick mark:
+        /// long line arms, tick arms only a couple of dozen pixels, crisp printed ends.
+        public static var printedMat: Config {
+            var c = Config()
+            c.minBlobPixels = 60
+            c.armEndMarginPx = 3
+            c.sampleStepPx = 1
+            return c
+        }
     }
 
     /// With `lens`, the strips' center lines are fitted after removing lens distortion, so long
@@ -209,13 +223,13 @@ public enum TapeCrossFinder {
                 var perSide = [0, 0]
                 for (side, length) in [(-1.0, ext.neg), (1.0, ext.pos)] {
                     var t = clear
-                    while t <= length - 12 {
+                    while t <= length - config.armEndMarginPx {
                         let base = center + u * (side * t)
                         if let (s, w) = edgeMidpoint(img, base: base, normal: n, reach: reach, expectedWidth: widths[k]) {
                             ts.append(side * t); ss.append(s); ws.append(w)
                             perSide[side < 0 ? 0 : 1] += 1
                         }
-                        t += 1.5
+                        t += config.sampleStepPx
                     }
                 }
                 samples[2 * k] = perSide[0]

@@ -1,0 +1,140 @@
+import Foundation
+import XCTest
+@testable import PuttCore
+import PuttFixtures
+
+/// The tracker on rendered putts: the owner's setup (iPhone overhead ~57 in up over a black
+/// mat with two printed white lines 2.2 in apart), with putter, blur, noise and lens
+/// distortion. The mat is calibrated from the printed crossings, as in the app.
+final class BallTrackerTests: XCTestCase {
+    static let inch = 0.0254
+    static let spacing = 2.2 * inch
+
+    /// Camera over the 2½ ft mark; the ball's spot (fixture origin) is the 1 ft mark.
+    static func camera(heightIn: Double = 57) -> FixtureCamera {
+        FixtureCamera(width: 1920, height: 1080, fx: 2500, fy: 2500, cx: 957, cy: 516,
+                      distortion: .brown(k1: 0.072, k2: -0.187, p1: 0, p2: 0, k3: 0),
+                      rotation: FixtureCamera.overheadRotation(tiltXRad: 0.02, tiltYRad: -0.015, yawRad: 0.01),
+                      position: Vec3(18 * inch, 0.004, heightIn * inch), readoutSec: 0.02)
+    }
+
+    static let lens = LensIntrinsics(model: .standard, width: 1920, height: 1080,
+                                     K: [2500, 0, 957, 0, 2500, 516, 0, 0, 1], distortion: [0.072, -0.187, 0, 0, 0])!
+
+    /// The mat calibration the app would make: crossings at the 2, 3 and 4 ft marks.
+    static func matCalibration(_ cam: FixtureCamera) throws -> MatCalibration {
+        var rng = FixtureRNG(seed: 9)
+        let xs = [12.0, 24, 36].map { $0 * inch }
+        let world = xs.map { (x: $0, y: spacing / 2) } + xs.map { (x: $0, y: -spacing / 2) }
+        let px = world.map { w -> Vec2 in
+            let p = cam.project(Vec3(w.x, w.y, 0))!
+            return Vec2(p.u + rng.gaussian() * 0.1, p.v + rng.gaussian() * 0.1)
+        }
+        let layout = try MarkerLayout.printedMat(lineSpacingM: spacing, tickPositionsM: [0, 12 * inch, 24 * inch]).get()
+        return try MatCalibration.solve(layout: layout, crossesPx: px, lens: lens, lensCreatedAt: Date(),
+                                        cameraID: "t", cameraName: "t", createdAt: Date()).get()
+    }
+
+    struct Run { var report: ShotReport?; var readyAt: Double?; var events: [String] }
+
+    func putt(speed: Double, dirDeg: Double, fps: Double, exposure: Double, seed: UInt64 = 1,
+              putter: Bool = true, ballAtStart: Bool = true) throws -> (Run, FixtureTruth) {
+        let cam = Self.camera()
+        let mat = try Self.matCalibration(cam)
+        let tracker = try XCTUnwrap(BallTracker(mat: mat, lens: Self.lens))
+        if ProcessInfo.processInfo.environment["TRACKER_DEBUG"] != nil { tracker.debugLog = { print("DBG", $0) } }
+        let impact = 1.2
+        let ball = BallMotion(directionRad: dirDeg * .pi / 180, launchSpeedMps: speed, decelMps2: 0.6, impactTimeSec: impact)
+        let duration = impact + 1.3
+        var spec = FixtureSpec(name: "t", camera: cam, ball: ball,
+                               putter: putter ? PutterMotion(impactSpeedMps: speed / 1.3, impactTimeSec: impact,
+                                                             impactFaceX: -FixtureConstants.ballRadiusM, centerY: 0) : nil,
+                               fps: fps, frameCount: Int(duration * fps), startTimeSec: 0, exposureSec: exposure)
+        spec.carpetLuma = 24
+        spec.carpetTextureAmp = 4
+        spec.noiseSigma = 3
+        spec.seed = seed
+        spec.matLines = [FixtureMatLine(y: Self.spacing / 2, widthM: 0.003, luma: 190),
+                         FixtureMatLine(y: -Self.spacing / 2, widthM: 0.003, luma: 190)]
+        let roi = tracker.roi
+        spec.crop = PixelRect(x: roi.x, y: roi.y, width: roi.width, height: roi.height)
+        let renderer = FixtureRenderer(spec: spec)
+        var run = Run(report: nil, readyAt: nil, events: [])
+        let ts = renderer.timestamps()
+        for i in 0..<spec.frameCount {
+            var frame = renderer.render(index: i, timestampSec: ts[i])
+            if !ballAtStart && ts[i] < 0.6 {
+                // Empty mat first: render with the ball far away.
+                var s2 = spec
+                s2.ball.addressX = 5
+                frame = FixtureRenderer(spec: s2).render(index: i, timestampSec: ts[i])
+            }
+            for e in tracker.process(pixels: frame.pixels, timestampSec: ts[i]) {
+                switch e {
+                case .ready: run.readyAt = ts[i]; run.events.append("ready")
+                case .lost: run.events.append("lost")
+                case .relearned: run.events.append("relearned")
+                case .shot(let r): run.report = r; run.events.append("shot")
+                }
+            }
+            if run.report != nil { break }
+        }
+        return (run, renderer.truth())
+    }
+
+    func check(_ label: String, speed: Double, dirDeg: Double, fps: Double, exposure: Double,
+               putter: Bool = true, ballAtStart: Bool = true, file: StaticString = #filePath, line: UInt = #line) throws {
+        let (run, truth) = try putt(speed: speed, dirDeg: dirDeg, fps: fps, exposure: exposure, putter: putter, ballAtStart: ballAtStart)
+        guard let r = run.report else { return XCTFail("\(label): no shot (\(run.events))", file: file, line: line) }
+        guard let m = r.measurement else { return XCTFail("\(label): rejected: \(r.rejection ?? "")", file: file, line: line) }
+        let speedErr = (m.speedMps - truth.launchSpeedMps) / truth.launchSpeedMps * 100
+        let dirErr = Units.degrees(fromRadians: m.directionRad) - dirDeg
+        print(String(format: "tracker %@: speed %.3f m/s (%+.2f%%), direction %+.3f° (err %+.3f°), %d points over %.2f s, line rms %.2f mm, along %.2f mm%@",
+                     label, m.speedMps, speedErr, Units.degrees(fromRadians: m.directionRad), dirErr, m.pointCount,
+                     m.spanSec, m.lineRmsM * 1000, m.alongRmsM * 1000, m.decelMps2.map { String(format: ", decel %.2f", $0) } ?? ""))
+        XCTAssertLessThan(abs(speedErr), 3, label, file: file, line: line)
+        XCTAssertLessThan(abs(dirErr), 0.5, label, file: file, line: line)
+        XCTAssertEqual(r.address.map { ($0.mat - (r.points.first?.mat ?? $0.mat)).length < 0.2 }, true, label, file: file, line: line)
+    }
+
+    func testPuttsAt30fps() throws {
+        try check("30 fps, 1.5 m/s, 1° left, 1/120 s", speed: 1.5, dirDeg: 1, fps: 30, exposure: 1.0 / 120)
+        try check("30 fps, 2.5 m/s, 0.7° right, 1/60 s (dim room)", speed: 2.5, dirDeg: -0.7, fps: 30, exposure: 1.0 / 60)
+        try check("30 fps, 0.8 m/s, straight, 1/60 s", speed: 0.8, dirDeg: 0, fps: 30, exposure: 1.0 / 60)
+    }
+
+    func testPuttsAt60fps() throws {
+        try check("60 fps, 1.5 m/s, 2° right, 1/120 s", speed: 1.5, dirDeg: -2, fps: 60, exposure: 1.0 / 120)
+        try check("60 fps, 3.5 m/s, 1.5° left, 1/250 s", speed: 3.5, dirDeg: 1.5, fps: 60, exposure: 1.0 / 250)
+    }
+
+    func testBallPlacedAfterStart() throws {
+        try check("ball put down after the app started", speed: 1.5, dirDeg: 0.5, fps: 30, exposure: 1.0 / 120, ballAtStart: false)
+    }
+
+    func testShotFitRejectsScatter() {
+        var pts: [BallObservation] = []
+        var rng = FixtureRNG(seed: 4)
+        for k in 0..<10 {
+            let t = Double(k) / 30
+            pts.append(BallObservation(timestampSec: t, px: .zero, mat: Vec2(0.05 + 1.5 * t, rng.gaussian() * 0.01), areaPx: 1))
+        }
+        guard case .failure(let e) = ShotFit.fit(points: pts, address: .zero) else { return XCTFail("accepted a wobbly track") }
+        XCTAssertTrue(e.description.hasPrefix("Re-hit"))
+    }
+
+    func testShotFitExactRoll() throws {
+        // Constant deceleration from the address: speed and direction come back exactly.
+        let v0 = 1.8, a = 0.7, dir = 0.02, t0 = 0.3
+        let pts = (1...14).map { k -> BallObservation in
+            let dt = Double(k) / 30
+            let s = v0 * dt - 0.5 * a * dt * dt
+            return BallObservation(timestampSec: t0 + dt, px: .zero, mat: Vec2(s * cos(dir), s * sin(dir)), areaPx: 1)
+        }
+        let m = try ShotFit.fit(points: pts, address: .zero).get()
+        XCTAssertEqual(m.speedMps, v0, accuracy: 1e-6)
+        XCTAssertEqual(m.directionRad, dir, accuracy: 1e-9)
+        XCTAssertEqual(m.impactTimeSec, t0, accuracy: 1e-6)
+        XCTAssertEqual(m.decelMps2 ?? 0, a, accuracy: 1e-6)
+    }
+}
