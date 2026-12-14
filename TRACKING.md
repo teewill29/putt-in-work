@@ -44,11 +44,13 @@ The app undistorts **points** (marker corners, ball centers), not whole frames. 
 
 ## 3. Mat markers and pose (set up once, checked every session)
 
-**Next method: the putting mat's own printed marks** (planned, replaces tape on the owner's mat).
+**Current method on the owner's mat: its own printed marks** (built Dec 14 2026).
 - Reference points: where each printed foot mark crosses each of the two printed lines (a "+"). With the 2, 3 and 4 ft marks in view that is 6 points; with 2 and 3 ft, 4.
-- Measured with a tape, to 1/16 in: the line spacing (center to center) and each foot mark from the first one in view, along a line. `MarkerLayout.printedMat` takes the crossings as an exact rectangle grid (the marks are printed square across the lines). Measuring each line's marks separately would let tape slop skew the grid: in simulation that turned the reference by up to about 0.2° (1 σ) on lines about 2 in apart.
-- `PrintedMatTests` (overhead, 3° off vertical, 0.3 px point noise, ±1/32 in tape slop, 0.2 px ball noise, 30 fps): 57 in up with the 2–4 ft marks, lines 2.2 in apart: start direction −0.02° ± 0.08°, speed −0.1% ± 0.5%. 48 in up with the 2–3 ft marks: 0.02° ± 0.11°, 0.1% ± 0.7%. Within targets. Sensitive to how well the crossings are found: at 1 px point noise direction degrades to about ± 0.29°, so the finder must stay sub-pixel.
-- Still to build: a finder for thin printed crossings (the lines are long, so fit each line over its whole visible length and each foot mark across it, then intersect), and a "Putting mat" mode in Mat setup (3 fields instead of 10). Tune the finder on a real frame of the owner's mat before trusting it. Print accuracy is not trusted; the owner measures.
+- Measured with a ruler, to 1/16 in: the line spacing (center to center) and, along one line, mark 1 → mark 2 and mark 1 → mark 3. `MarkerLayout.printedMat` takes the crossings as an exact rectangle grid (the marks are printed square across the lines). Measuring each line's marks separately would let tape slop skew the grid: in simulation that turned the reference by up to about 0.2° (1 σ) on lines about 2 in apart.
+- Clicks: top line marks 1, 2, 3, then bottom line marks 1, 2, 3 (mark 1 = nearest the ball). The mat file records `markerStyle = printedMat` so Check mat uses the same finder settings and labels.
+- Finder: `TapeCrossFinder` with `Config.printedMat` (small blobs, 3 px arm-end margin, 1 px sample step): the long line is the first strip, the tick the second. `PrintedMarkFinderTests` (rendered 2–3 mm lines with ±0.5 in ticks and the printed foot numbers, overhead 57 in, lens distortion): every crossing within 0.02 px.
+- `PrintedMatTests` (overhead, 3° off vertical, 0.3 px point noise, ±1/32 in tape slop, 0.2 px ball noise, 30 fps): 57 in up with the 2–4 ft marks, lines 2.2 in apart: start direction −0.02° ± 0.08°, speed −0.1% ± 0.5%. 48 in up with the 2–3 ft marks: 0.02° ± 0.11°, 0.1% ± 0.7%. At 1 px point noise direction degrades to about ± 0.29°, so the finder must stay sub-pixel.
+- Print accuracy is not trusted; the owner measures. Still to confirm on the real mat: the finder on real printing (fuzzy edges on velvet).
 - The printed lines run beside the ball (see section 5).
 
 **Current method: tape crosses** (the owner has no printer; ArUco markers can replace them later behind the same `MatCalibration`). Stays as the fallback.
@@ -84,21 +86,25 @@ The app undistorts **points** (marker corners, ball centers), not whole frames. 
 
 ## 5. Ball detection
 
-Runs on the vision queue (off the main thread) on a crop around the tracking zone. Work on the luma plane of the pixel buffer where possible to avoid color conversion.
+`BallTracker` (built Dec 14 2026). Runs on the vision queue on the tracking zone only: the reference marks' box on the mat, widened 0.5 m behind, 0.35 m ahead and 9 cm to each side, clipped to the picture. Luma plane only.
 
-1. **Background:** capture the empty zone at session start, and update it slowly when no ball or motion is present.
-2. **Candidates:** difference from background plus a "bright, low-saturation" mask for a white ball. Threshold, clean up, find blobs.
-3. **Filter:** expected radius in px comes from the pose (ball diameter 42.67 mm). Keep blobs within ±25% of expected area. For still blobs require circularity > 0.8. Moving blobs may be elongated by blur.
-4. **Printed mat lines:** on the owner's mat two white lines run 2–3 in apart with the ball between them. Where the ball covers a line, the difference from background vanishes on that side and the ball's outline is cut. Mask the line pixels (known from the background and the mat calibration) and fit the ball's center only from edge points against dark mat, so a cut edge can't pull the center sideways.
-5. **Tracking:** after launch, predict the next position with constant velocity and search a window around it. Reject blobs touching the putter blob or the frame edge.
+1. **Background:** the mean of the first 10 frames. Round ball-sized bright blobs in it (a ball already lying there) are painted out with the mat level. Updated every 4th frame (5% per update) where the frame is within 2× the threshold of it and away from the ball; never while tracking. If more than a quarter of the zone differs for over a second (lights, auto exposure), the background is relearned.
+2. **Candidates:** frame minus background over 2×2 blocks, threshold 28 luma levels per pixel (bright only: shadows and a dark putter don't count). Connected components with area and second moments.
+3. **Filter:** expected radius from the pose at the middle of the zone. At rest: 0.5–1.6× the expected area, round (major/minor axis ≤ 1.35), minor axis std 0.33–0.66 r. Moving: 0.35–7× the area (blur), minor axis std 0.28–0.72 r (a streak keeps the ball's width; a putter head is narrower across its motion).
+4. **Printed mat lines:** pixels whose background is more than 60 levels above the mat are line. Inside the ball's outline (a disk, or a capsule along the blur) they count as ball; elsewhere they're ignored. Tested with the ball crossing a line (`BallTrackerTests`, 1° left): 0.14° direction error, the worst case.
+5. **States:** searching → a round ball still within 2.5 px for 0.4 s → **ready** (address = mean of the still frames) → a ball-shaped blob more than 0.4 r off the spot, confirmed by a second one further out → **tracking**: constant-velocity prediction, gate max(3 r, ½·v·dt + 2 r). Ends after 3 frames without the ball, 1 s, or when it stops. A ready ball missing for 1.5 s was picked up.
 
 ## 6. Sub-pixel center
+
+- **Built (Dec 2026):** brightness-weighted centroid for both, two passes, weights = (frame − background − 14) / (0.75 × peak), clamped 0…1, line pixels filled in (section 5). The sharp-ball circle fit below is not built: the centroid meets the targets on rendered clips.
 
 - **Sharp ball** (elongation < 1.15): sample edge points along radial rays from the coarse center and fit a circle (Kasa fit, then refine with geometric least squares).
 - **Blurred ball** (streak): use the intensity-weighted centroid of the ball's difference blob. For a symmetric streak that's the ball's position at mid-exposure. Treat it as the frame's timestamp (a constant offset cancels out in speed).
 - Undistort the center, then ray-cast to the ball-center plane (section 3). Output is `(x, y)` in meters on the mat, plus `t` in seconds.
 
 ## 7. Trajectory fit
+
+**Built (`ShotFit`, Dec 2026):** total least squares line through the points and the address, two passes of outlier removal (3 × MAD, at least 1.5 mm). Distance along the line from the address vs time: quadratic (≥ 8 points over ≥ 0.25 s, deceleration 0.05–3 m/s²) or linear with a nominal 0.6 m/s². Launch speed = speed when the fit passes the address. Rejected ("Re-hit: …") under 4 points, under 0.05 s, more than 3 mm across or 4 mm along, or rolling the wrong way. Rendered-clip results (`BallTrackerTests`, owner's setup: 1080p, 57 in up, printed lines, putter, blur 1/60–1/250 s): speed +0.5% to +1.1% (a small consistent overestimate, not yet explained), start direction within 0.15°, at 30 and 60 fps, 0.8–3.5 m/s.
 
 Inputs: tracked points from about 2 in to 24 in past address. Skip any point within 1 ball diameter of the putter blob.
 

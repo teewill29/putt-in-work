@@ -37,8 +37,8 @@ All sources feed the same pipeline through a `FrameSource` protocol that yields 
 
 Two windows: the **TV window** (fullscreen on the external display) shows Play and the shot card. The **control window** on the Mac's screen holds everything else.
 
-- **Setup:** pick a camera or file, load lens calibration, place markers (the putting mat's printed foot marks, planned; tape crosses until then; see TRACKING.md section 3), enter the measured distances.
-- **Test screen:** live overlay of detected markers, ball outline, mat grid, real fps, dropped frames, px per inch. A "roll a ball" check shows speed and direction for each roll.
+- **Setup:** pick a camera or file, load lens calibration, place markers (the putting mat's printed foot marks, or tape crosses; see TRACKING.md section 3), enter the measured distances.
+- **Test screen:** live overlay of detected markers, ball outline, mat grid, real fps, dropped frames, px per inch. A "roll a ball" check shows speed and direction for each roll. Built as the "Putt test" window (Dec 2026): speed in mph, start direction in degrees left/right, roll-out on a chosen stimp, the putt's points, fps and drops, a shot bundle saved per putt.
 - **Play:** the sim view (big), with a small camera preview corner and a shot card (speed, start line, result).
 - **Stats:** history, trends, CSV export.
 - **Settings:** stimp, units, green, controls.

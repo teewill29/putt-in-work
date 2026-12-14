@@ -34,7 +34,7 @@ With no argument it picks the newest `PuttInWork*` download in `~/Downloads`. To
   - Recorded clips: the app can analyze any video file frame by frame (Analyze video file…). Which iPhone recording mode to use for review sessions is still open.
 - **Mount:** camera pointing straight down, about 4–5 ft above the floor, centered a foot or so ahead of the ball. The owner uses a desk-clamp arm reaching out over the mat. Nothing of the mount may be in the picture, and it must not move during a session.
 - **Surface:** a dark putting mat. The owner's is black velvet, 11 in wide and 111.8 in long, with two printed lines and foot marks from 2 to 9 ft. A light or patterned floor needs a dark mat or blanket under the tracking zone.
-- **Markers:** the mat's printed foot marks where they cross its lines (planned), measured with a tape. Until that's built, 5 tape crosses (TRACKING.md section 3).
+- **Markers:** the mat's printed foot marks where they cross its lines, measured with a ruler. Tape crosses also work (TRACKING.md section 3).
 - **Light:** bright, even light over the mat. An LED panel or work light helps a lot. Avoid hard shadows and glare.
 - **Backstop:** cushion or towel 4–6 ft out so the ball stops.
 - **Display:** Mac with HDMI to the TV. The sim goes fullscreen on the TV, the controls stay on the Mac screen.
