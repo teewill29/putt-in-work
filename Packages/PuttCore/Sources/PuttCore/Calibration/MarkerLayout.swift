@@ -40,6 +40,25 @@ public struct MarkerLayout: Codable, Equatable, Sendable {
     /// The distances agree within tape-measure accuracy.
     public var isConsistent: Bool { worstCrossCheckSigma <= MarkerLayoutSolver.maxSigma }
 
+    /// The crossings of a putting mat's two printed parallel lines with its printed tick marks,
+    /// taken as an exact rectangle grid: the tick marks are printed square across both lines,
+    /// so one measured line spacing and one set of tick positions place every crossing.
+    /// Measuring each line's ticks separately would let tape slop skew the grid: 1/32 in each
+    /// way over lines 2 in apart turns the reference by about 1.8°.
+    /// Order: line 1's crossings, then line 2's, each in tick order. Marker 0 (first tick, line 1)
+    /// is the origin and marker 1 (second tick, line 1) lies on +x, along the lines.
+    public static func printedMat(lineSpacingM: Double, tickPositionsM: [Double]) -> Result<MarkerLayout, PuttError> {
+        guard tickPositionsM.count >= 2 else { return .failure(PuttError("Need at least 2 tick marks in view.")) }
+        guard lineSpacingM > 0.01 else { return .failure(PuttError("Line spacing must be more than 1 cm.")) }
+        let x = tickPositionsM.map { $0 - tickPositionsM[0] }
+        for i in 1..<x.count where x[i] - x[i - 1] < 0.05 {
+            return .failure(PuttError("Tick marks must be in order and at least 5 cm apart."))
+        }
+        let positions = x.map { Vec2($0, 0) } + x.map { Vec2($0, lineSpacingM) }
+        return .success(MarkerLayout(positions: positions, distances: [], residualsM: [], rmsM: 0, worstM: 0,
+                                     crossCheckM: []))
+    }
+
     public func mirrored() -> MarkerLayout {
         var m = self
         m.positions = positions.map { Vec2($0.x, -$0.y) }

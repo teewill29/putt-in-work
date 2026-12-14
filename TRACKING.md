@@ -6,6 +6,7 @@ How the camera turns a putt into numbers. Accuracy targets are in `SPEC.md`: sta
 
 - Camera points straight down, 3–4 ft above the surface. At that height a wide phone or action-camera lens covers several feet, and at 1080p the ball is roughly 50–70 px across. That's plenty.
 - **Measured (Dec 2026):** the iPhone 15 Continuity Camera at 1920×1080 calibrated twice to fx ≈ 2500 px (2518 from 5 views, 2500 from 15 tilt-checked views): only about 42° across, much narrower than expected. The view on the mat is about 0.77 × camera height wide and 0.43 × height deep: at 3.5 ft, about 2.7 × 1.5 ft, with the ball about 100 px across. That fits the Phase 1 ball zone (4 in behind to 24 in in front) with little margin and is too tight for putter backswing tracking later. At about 5 ft it's 3.8 × 2.2 ft with the ball about 70 px. The lens calibration doesn't change with height. Any zoom or framing setting on the Continuity Camera must stay fixed: it changes the lens.
+- **Owner's setup (Dec 14 2026):** iPhone pointing straight down from a desk-clamp arm that reaches out over a black velvet putting mat (11 in × 111.8 in, two parallel printed white lines with foot marks at 2–9 ft). Lens as high as the arm allows, about 48–57 in above the floor. At 57 in, centered over the 2½ ft mark, the view is about 44 × 24 in (mat 0.7–4.3 ft) and holds the 2, 3 and 4 ft marks; at 48 in, center over the 2 ft mark (2 and 3 ft marks in view). The ball starts at the 1 ft mark, between the lines. The mat runs parallel to the desk edge; the desk must stay out of the picture. Earlier side-view and MLM-holder setups are dropped.
 - Tracking zone: from about 4 in behind the ball to 24 in in front of it, plus some width for putter tracking.
 - The camera must not move during a session. If marker positions drift by more than 2 px between frames, warn and pause.
 - **Orientation (rolling shutter):** mount the camera so the target line runs along the image's long (horizontal) axis. See section 4.
@@ -43,7 +44,14 @@ The app undistorts **points** (marker corners, ball centers), not whole frames. 
 
 ## 3. Mat markers and pose (set up once, checked every session)
 
-**Current method: tape crosses** (the owner has no printer; ArUco markers can replace them later behind the same `MatCalibration`).
+**Next method: the putting mat's own printed marks** (planned, replaces tape on the owner's mat).
+- Reference points: where each printed foot mark crosses each of the two printed lines (a "+"). With the 2, 3 and 4 ft marks in view that is 6 points; with 2 and 3 ft, 4.
+- Measured with a tape, to 1/16 in: the line spacing (center to center) and each foot mark from the first one in view, along a line. `MarkerLayout.printedMat` takes the crossings as an exact rectangle grid (the marks are printed square across the lines). Measuring each line's marks separately would let tape slop skew the grid: in simulation that turned the reference by up to about 0.2° (1 σ) on lines about 2 in apart.
+- `PrintedMatTests` (overhead, 3° off vertical, 0.3 px point noise, ±1/32 in tape slop, 0.2 px ball noise, 30 fps): 57 in up with the 2–4 ft marks, lines 2.2 in apart: start direction −0.02° ± 0.08°, speed −0.1% ± 0.5%. 48 in up with the 2–3 ft marks: 0.02° ± 0.11°, 0.1% ± 0.7%. Within targets. Sensitive to how well the crossings are found: at 1 px point noise direction degrades to about ± 0.29°, so the finder must stay sub-pixel.
+- Still to build: a finder for thin printed crossings (the lines are long, so fit each line over its whole visible length and each foot mark across it, then intersect), and a "Putting mat" mode in Mat setup (3 fields instead of 10). Tune the finder on a real frame of the owner's mat before trusting it. Print accuracy is not trusted; the owner measures.
+- The printed lines run beside the ball (see section 5).
+
+**Current method: tape crosses** (the owner has no printer; ArUco markers can replace them later behind the same `MatCalibration`). Stays as the fallback.
 - 5 crosses of light tape on a dark, taut, taped-down blanket (`calibration/tape-cross-setup.png`): A and B on the far side with A → B the putting direction, C and D on the near side, E between A and B. All inside the camera view, out of the ball path and putter swing.
 - **Measuring:** all 10 center-to-center distances to 1/16 in, typed into the control window (`MeasuredLength` parses 38 1/16, 38-1/16, 38.0625, feet-inches, cm, mm). `MarkerLayoutSolver` lays the crosses out by least squares (A at the origin, B on +x).
 - **Consistency, two independent checks:**
@@ -81,7 +89,8 @@ Runs on the vision queue (off the main thread) on a crop around the tracking zon
 1. **Background:** capture the empty zone at session start, and update it slowly when no ball or motion is present.
 2. **Candidates:** difference from background plus a "bright, low-saturation" mask for a white ball. Threshold, clean up, find blobs.
 3. **Filter:** expected radius in px comes from the pose (ball diameter 42.67 mm). Keep blobs within ±25% of expected area. For still blobs require circularity > 0.8. Moving blobs may be elongated by blur.
-4. **Tracking:** after launch, predict the next position with constant velocity and search a window around it. Reject blobs touching the putter blob or the frame edge.
+4. **Printed mat lines:** on the owner's mat two white lines run 2–3 in apart with the ball between them. Where the ball covers a line, the difference from background vanishes on that side and the ball's outline is cut. Mask the line pixels (known from the background and the mat calibration) and fit the ball's center only from edge points against dark mat, so a cut edge can't pull the center sideways.
+5. **Tracking:** after launch, predict the next position with constant velocity and search a window around it. Reject blobs touching the putter blob or the frame edge.
 
 ## 6. Sub-pixel center
 
