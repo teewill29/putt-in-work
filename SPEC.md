@@ -109,6 +109,10 @@ The owner wants to read putts the way good sim players do: take the distance and
 - **Stats:** read error by distance band and by slope, trend over sessions.
 - Phase 1's distance drill already trains the other half: putting a called flat distance on demand.
 
+### 5. Putting games (after Phase 2; list to come from the owner's research)
+
+Classic practice games as modes, scored and saved like the drills. Candidates so far: **drawback** (a missed putt is pulled back a putter length from where it stopped before the next stroke), **21**-style points games, distance ladders. The shot state machine and "next putt from where the ball stopped" (18 holes) are the seams these build on. Each game gets its rules written here before it's built.
+
 ## Carpet validation mode (Phase 1, required)
 
 This is how we prove the numbers are right.
