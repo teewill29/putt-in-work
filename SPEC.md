@@ -97,6 +97,18 @@ The owner wants the putting view to work like the putting screens in commercial 
 - Bank shots use wall physics in `PHYSICS.md`.
 - Holes defined in JSON. Ships with a 9-hole starter course.
 
+### 4. Read trainer (Phase 2)
+
+The owner wants to read putts the way good sim players do: take the distance and the elevation the sim shows, turn them into a **feel distance** ("22 ft, 4 in up: plays like 26"), pick the aim, then putt that feel distance on the flat mat. On a sim the stroke is always a flat putt, so the read is the conversion. This trains that conversion until it's automatic.
+
+- **The rule (from energy, exact for this app's physics):** feel distance = path length + (5/7)·g·Δh / a_r, where Δh is the rise from ball to hole and a_r the green's rolling resistance. It doesn't depend on where along the putt the slope is. Per inch of rise that's about 1.28 × stimp inches: stimp 10 → 1 in up plays about 1 ft 1 in longer; stimp 12 → about 1 ft 3 in. Downhill subtracts the same. Break lengthens the path a little. Unit tests check the rule against `RollSimulator`.
+- **Finish past the hole:** a setting (default 1 ft) added to the feel distance, so "feel" means the putt you'd actually hit.
+- **Other sims:** each sim has its own roll model. A "match my sim" step lets the owner enter a few known putts from the sim he plays (distance, elevation, the feel that worked) and fits that sim's number per inch, so the trainer teaches his sim's conversion, not only ours.
+- **Read quiz (no putter, fast reps):** the TV shows a putt like a sim does: distance and "X in up/down", slope grid optional. The owner types or picks a feel distance and an aim (cups or inches left/right). The app shows the right answer, his error, and a running average. Levels: straight up/downhill → single break → double breakers → mixed stimps.
+- **Read and putt:** same read, then he putts his feel number on the mat and the app plays it on the green. The shot card splits the miss into **read error** (his feel number vs. the right one) and **stroke error** (his putt vs. his feel number), so he knows which one to work on.
+- **Stats:** read error by distance band and by slope, trend over sessions.
+- Phase 1's distance drill already trains the other half: putting a called flat distance on demand.
+
 ## Carpet validation mode (Phase 1, required)
 
 This is how we prove the numbers are right.
@@ -115,7 +127,7 @@ Recommended gold-standard check: take the rig to a practice green with a known s
 
 - **Phase 0, setup and truth tools:** `PuttCore` package (Linux-tested), GitHub Actions macOS build + `install.sh`, OpenCV bridge, `FrameSource` for files and live camera, in-app lens calibration, marker detection, mat pose, test screen with overlay and fps readout, synthetic fixture generator.
 - **Phase 1, ball tracking + distance drill:** ball detection, sub-pixel center, trajectory fit, confidence gating, shot state machine, flat-green physics, distance drill, carpet validation mode, session storage.
-- **Phase 2, greens + 18 holes:** slope physics, cup capture, green format, procedural generator, 18-hole mode, scorecard, green reading overlay.
+- **Phase 2, greens + 18 holes:** slope physics, cup capture, green format, procedural generator, 18-hole mode, scorecard, green reading overlay, read trainer.
 - **Phase 3, putter metrics:** putter marker tracking, tempo, path, estimated face angle, stroke stats.
 - **Phase 4, mini golf:** walls, bumpers, ramps, starter course.
 - **Phase 5, polish:** green editor, course import/export, nicer visuals, sound.
