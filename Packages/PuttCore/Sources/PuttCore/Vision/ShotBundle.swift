@@ -20,6 +20,9 @@ public struct ShotBundle: Codable, Equatable, Sendable {
     public var roi: PixelBox
     public var ballRadiusPx: Double
     public var report: ShotReport
+    /// Where the ball really stopped, measured with a tape by the golfer: address center to rest
+    /// center along the mat (meters). Nil when not measured. Used to fit the mat's speed.
+    public var measuredRestDistanceM: Double?
 
     public init(createdAt: Date, appBuild: String, cameraName: String, cameraMode: String, deliveredFps: Double?,
                 droppedFrames: Int?, lens: LensIntrinsics, mat: MatCalibration, roi: PixelBox, ballRadiusPx: Double,

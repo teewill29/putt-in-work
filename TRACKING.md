@@ -106,6 +106,8 @@ The app undistorts **points** (marker corners, ball centers), not whole frames. 
 
 **Built (`ShotFit`, Dec 2026):** total least squares line through the points and the address, two passes of outlier removal (3 × MAD, at least 1.5 mm). Distance along the line from the address vs time: quadratic (≥ 8 points over ≥ 0.25 s, deceleration 0.05–3 m/s²) or linear with a nominal 0.6 m/s². Launch speed = speed when the fit passes the address. Rejected ("Re-hit: …") under 4 points, under 0.05 s, more than 3 mm across or 4 mm along, or rolling the wrong way. Rendered-clip results (`BallTrackerTests`, owner's setup: 1080p, 57 in up, printed lines, putter, blur 1/60–1/250 s): speed +0.5% to +1.1% (a small consistent overestimate, not yet explained), start direction within 0.15°, at 30 and 60 fps, 0.8–3.5 m/s.
 
+**Mat speed from tape readings (Dec 2026):** after a putt the golfer can type where it stopped (start mark to back of ball, plus one ball radius). `MatSpeedFit` fits rest distance = k·v² (relative least squares) and reports the effective stimp and the RMS relative miss. The skid at launch doesn't break the model: it also scales with v², so it folds into the effective resistance. A small camera speed bias folds in too, so finish predictions stay right even if the speed reads 1% high. Readings are saved in the shot bundle (`measuredRestDistanceM`).
+
 Inputs: tracked points from about 2 in to 24 in past address. Skip any point within 1 ball diameter of the putter blob.
 
 1. **Direction:** fit a line through all `(x, y)` points by total least squares (PCA). Start direction = angle between that line and the mat target line. Positive = right of target for a right-handed golfer. Store it signed and make handedness a setting.

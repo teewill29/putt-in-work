@@ -78,6 +78,20 @@ If a putt shows **Re-hit**, the app didn't get a clean read. Putt again.
 
 The timing line at the bottom shows the real frame rate. It should be close to 30 or 60, with few drops.
 
+## 7. Dial in the mat's speed (tape readings)
+
+The camera measures launch speed. Where the ball stops depends on the mat. Measure real finishes and the app fits your mat's speed.
+
+1. Putt to about 2, 4 and 6 ft, a few of each, mixed. Keep every putt on the mat: if a ball reaches the end or rolls off, skip it.
+2. After each putt that stops on the mat, run a tape from the center of the X to the **back of the ball** (the edge nearest the X). Read it to 1/4 in.
+3. Type it in the box under the result, e.g. `47 1/4`, and press Return. The app adds half a ball, so the distance is center to center.
+4. After 3 or more readings it shows **Your mat: stimp X.X** and how closely it predicts your finishes. Click **Use stimp X.X for the roll-out**. It's remembered next time.
+5. Typed a wrong number? Click **Clear** and type it again. Only the latest putt takes a reading.
+
+Each putt's line in the list then shows how far the real finish was from the model's prediction. Good is within about ±3%. If short putts all come up long and long putts all come up short (or the reverse), send the shots folder: the simple roll model needs work.
+
+The readings are saved in each shot file.
+
 ## Every session after this
 
 1. Choose **Mat setup** → **Check mat** before putting. If anything moved, it tells you. Then redo step 5.

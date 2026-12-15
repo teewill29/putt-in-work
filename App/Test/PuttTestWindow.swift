@@ -9,6 +9,10 @@ struct ShotRow: Identifiable {
     let time: Date
     let report: ShotReport
     let savedAs: String?
+    var bundle: ShotBundle?
+    var file: URL?
+    /// Where the ball really stopped (address center to rest center), typed in by the golfer.
+    var measuredRestM: Double?
 }
 
 /// The test screen (SPEC.md "Test screen"): live camera with the tracker's view drawn on top,
@@ -23,7 +27,12 @@ final class PuttTestSession: ObservableObject {
     @Published private(set) var timingLine = "Waiting for frames…"
     @Published private(set) var cameraLine = ""
     @Published private(set) var problem: String?
-    @Published private(set) var stimpFt: Double = 10
+    @Published private(set) var stimpFt: Double = PuttTestSession.savedStimpFt
+    /// Tape reading for the last putt: start mark to the back of the stopped ball.
+    @Published var restText = ""
+    @Published private(set) var restMessage = ""
+    /// The mat's real speed from the putts measured this session.
+    @Published private(set) var speedFit: MatSpeedFit?
     @Published private(set) var roi: PixelBox?
     @Published private(set) var ballRadiusPx = 20.0
     @Published private(set) var markers: [Vec2] = []
@@ -106,7 +115,81 @@ final class PuttTestSession: ObservableObject {
 
     func relearn() { engine?.requestReset() }
 
-    func changeStimp(by d: Double) { stimpFt = min(14, max(6, stimpFt + d)) }
+    func changeStimp(by d: Double) { setStimp(stimpFt + d) }
+
+    static var savedStimpFt: Double {
+        let v = UserDefaults.standard.double(forKey: "mat.stimpFt")
+        return v > 0 ? v : 10
+    }
+
+    private func setStimp(_ v: Double) {
+        stimpFt = min(16, max(4, v))
+        UserDefaults.standard.set(stimpFt, forKey: "mat.stimpFt")
+    }
+
+    /// The putt the tape reading goes with: the newest one that has a measurement.
+    var measurableShotID: Int? { shots.first(where: { $0.report.measurement != nil })?.id }
+
+    /// Stores the typed tape reading on the last measured putt, re-saves its bundle and refits the mat speed.
+    func enterRest() {
+        guard let id = measurableShotID, let i = shots.firstIndex(where: { $0.id == id }) else {
+            restMessage = "No measured putt to go with it yet."
+            return
+        }
+        guard let back = MeasuredLength.meters(from: restText) else {
+            restMessage = "\"\(restText)\" isn't a length I can read. Type inches, like 47 1/4."
+            return
+        }
+        let rest = MeasuredRoll.restDistanceM(toBackOfBallM: back)
+        shots[i].measuredRestM = rest
+        if var b = shots[i].bundle, let url = shots[i].file {
+            b.measuredRestDistanceM = rest
+            shots[i].bundle = b
+            do { try b.jsonData().write(to: url, options: .atomic) } catch {
+                problem = "Couldn't save the tape reading: \(error.localizedDescription)"
+            }
+        }
+        restText = ""
+        restMessage = "Putt #\(id): stopped \(MeasuredLength.feetInchesText(meters: rest)) from the start (ball center)."
+        refitSpeed()
+    }
+
+    func clearRest(id: Int) {
+        guard let i = shots.firstIndex(where: { $0.id == id }) else { return }
+        shots[i].measuredRestM = nil
+        if var b = shots[i].bundle, let url = shots[i].file {
+            b.measuredRestDistanceM = nil
+            shots[i].bundle = b
+            try? b.jsonData().write(to: url, options: .atomic)
+        }
+        refitSpeed()
+    }
+
+    private func refitSpeed() {
+        let samples = shots.compactMap { row -> MeasuredRoll? in
+            guard let m = row.report.measurement, let r = row.measuredRestM else { return nil }
+            return MeasuredRoll(speedMps: m.speedMps, restDistanceM: r)
+        }
+        speedFit = MatSpeedFit.fit(samples)
+    }
+
+    func useFittedSpeed() {
+        guard let f = speedFit else { return }
+        setStimp(f.stimpFt)
+    }
+
+    /// Where the roll model puts the ball for this launch speed: the fitted mat speed if there is one.
+    func predictedRestM(_ mps: Double) -> Double {
+        (speedFit?.roll ?? FlatRoll(stimpFt: stimpFt)).stopDistanceM(launchSpeedMps: mps)
+    }
+
+    var speedFitText: String? {
+        guard let f = speedFit else { return nil }
+        let check = f.count >= 3
+            ? String(format: "finishes predicted within ±%.1f%% (RMS)", f.rmsRelativeError * 100)
+            : "measure at least 3 putts to check it"
+        return String(format: "Your mat: stimp %.1f from %d measured putts · ", f.stimpFt, f.count) + check
+    }
 
     private func showPreview(_ cg: CGImage, _ w: Int, _ h: Int) {
         preview = cg
@@ -127,6 +210,8 @@ final class PuttTestSession: ObservableObject {
 
     private func record(_ report: ShotReport) {
         var saved: String?
+        var savedBundle: ShotBundle?
+        var savedURL: URL?
         if let lens, let mat, let engine {
             let t = engine.latestTiming
             let bundle = ShotBundle(createdAt: Date(), appBuild: BuildInfo.summary, cameraName: cameraName,
@@ -136,13 +221,18 @@ final class PuttTestSession: ObservableObject {
             do {
                 try FileManager.default.createDirectory(at: sessionFolder, withIntermediateDirectories: true)
                 let name = String(format: "shot-%03d.json", nextShot)
-                try bundle.jsonData().write(to: sessionFolder.appendingPathComponent(name), options: .atomic)
+                let url = sessionFolder.appendingPathComponent(name)
+                try bundle.jsonData().write(to: url, options: .atomic)
                 saved = name
+                savedBundle = bundle
+                savedURL = url
             } catch {
                 problem = "Couldn't save the shot: \(error.localizedDescription)"
             }
         }
-        shots.insert(ShotRow(id: nextShot, time: Date(), report: report, savedAs: saved), at: 0)
+        shots.insert(ShotRow(id: nextShot, time: Date(), report: report, savedAs: saved, bundle: savedBundle,
+                             file: savedURL), at: 0)
+        if report.measurement != nil { restMessage = "" }
         nextShot += 1
     }
 
@@ -164,7 +254,7 @@ final class PuttTestSession: ObservableObject {
 
     func rollText(_ mps: Double) -> String {
         let d = FlatRoll(stimpFt: stimpFt).stopDistanceM(launchSpeedMps: mps)
-        return String(format: "rolls %.1f ft on a stimp %.0f green", Units.feet(fromMeters: d), stimpFt)
+        return String(format: "rolls %.1f ft on a stimp %.1f green", Units.feet(fromMeters: d), stimpFt)
     }
 
     var statusText: String {
@@ -229,6 +319,11 @@ final class PuttTestController {
     }
 
     private func handle(_ e: NSEvent) -> Bool {
+        if let editor = e.window?.firstResponder as? NSTextView, editor.isFieldEditor {
+            // Typing a tape reading: keys go to the field. Esc leaves it.
+            if e.keyCode == 53 { e.window?.makeFirstResponder(nil); return true }
+            return false
+        }
         switch Int(e.keyCode) {
         case 53:  // Esc
             close()
@@ -264,6 +359,7 @@ final class PuttTestController {
 
 struct PuttTestView: View {
     @ObservedObject var session: PuttTestSession
+    @FocusState private var restFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -284,7 +380,7 @@ struct PuttTestView: View {
                     .frame(width: 430)
             }
             Text(session.timingLine).font(.system(.callout, design: .monospaced))
-            Text("Esc = close · R = relearn the empty mat · ↑/↓ = green speed for the roll-out · \(session.cameraLine)")
+            Text("Esc = close · R = relearn the empty mat · ↑/↓ = green speed for the roll-out · Return saves a tape reading · \(session.cameraLine)")
                 .font(.callout)
                 .foregroundColor(.secondary)
         }
@@ -301,6 +397,9 @@ struct PuttTestView: View {
                     Text(PuttTestSession.directionText(m.directionRad))
                         .font(.system(size: 48, weight: .bold, design: .rounded))
                     Text(session.rollText(m.speedMps)).font(.system(size: 22))
+                    if let r = last.measuredRestM {
+                        Text(restCompare(r, m.speedMps)).font(.system(size: 22)).foregroundColor(.green)
+                    }
                     Text(String(format: "%d points over %.2f s · scatter %.1f mm across, %.1f mm along",
                                 m.pointCount, m.spanSec, m.lineRmsM * 1000, m.alongRmsM * 1000))
                         .font(.callout).foregroundColor(.secondary)
@@ -313,6 +412,7 @@ struct PuttTestView: View {
             } else {
                 Text("No putts yet").font(.system(size: 30, weight: .bold)).foregroundColor(.secondary)
             }
+            restEntry
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
@@ -326,11 +426,52 @@ struct PuttTestView: View {
         }
     }
 
+    @ViewBuilder private var restEntry: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let id = session.measurableShotID {
+                Text("Putt #\(id) stopped on the mat? Tape from the start mark to the back of the ball:")
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    TextField("inches, e.g. 47 1/4", text: $session.restText)
+                        .focused($restFocused)
+                        .onSubmit { session.enterRest(); restFocused = false }
+                        .frame(width: 170)
+                    Button("Save") { session.enterRest(); restFocused = false }
+                        .disabled(session.restText.trimmingCharacters(in: .whitespaces).isEmpty)
+                    if session.shots.first(where: { $0.id == id })?.measuredRestM != nil {
+                        Button("Clear") { session.clearRest(id: id) }
+                    }
+                }
+            }
+            if !session.restMessage.isEmpty {
+                Text(session.restMessage).font(.callout).foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let t = session.speedFitText {
+                Text(t).font(.system(size: 17, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                if let f = session.speedFit, abs(f.stimpFt - session.stimpFt) >= 0.05 {
+                    Button(String(format: "Use stimp %.1f for the roll-out", f.stimpFt)) { session.useFittedSpeed() }
+                }
+            }
+        }
+    }
+
+    private func restCompare(_ rest: Double, _ mps: Double) -> String {
+        let pred = session.predictedRestM(mps)
+        return "stopped \(MeasuredLength.feetInchesText(meters: rest)), model says \(MeasuredLength.feetInchesText(meters: pred))"
+    }
+
     private func line(_ row: ShotRow) -> String {
         let n = String(format: "#%-3d", row.id)
         guard let m = row.report.measurement else { return "\(n) re-hit (\(row.report.points.count) pts)" }
-        return "\(n) " + PuttTestSession.speedText(m.speedMps).padding(toLength: 9, withPad: " ", startingAt: 0)
+        var s = "\(n) " + PuttTestSession.speedText(m.speedMps).padding(toLength: 9, withPad: " ", startingAt: 0)
             + PuttTestSession.directionText(m.directionRad) + "  (\(m.pointCount) pts)"
+        if let r = row.measuredRestM {
+            let diffIn = Units.inches(fromMeters: r - session.predictedRestM(m.speedMps))
+            s += "  stopped " + MeasuredLength.feetInchesText(meters: r) + String(format: " (%+.1f in vs model)", diffIn)
+        }
+        return s
     }
 
     private var picture: some View {
