@@ -65,7 +65,9 @@ jobs:
       startsWith(github.ref, 'refs/tags/') ||
       github.event_name == 'workflow_dispatch' ||
       contains(github.event.head_commit.message, '[mac]')
-    runs-on: macos-15
+    # Intel runner: builds and tests natively for the owner's Intel Mac. (The Apple Silicon
+    # pool had no free runners for hours in Dec 2026.)
+    runs-on: macos-15-intel
     timeout-minutes: 30
     permissions:
       contents: write
@@ -98,10 +100,11 @@ jobs:
       - name: Generate project
         run: xcodegen generate
 
-      - name: Rosetta (to run x86_64 tests on this arm64 runner)
+      - name: Rosetta (only needed to run x86_64 tests on an arm64 runner)
+        if: runner.arch == 'ARM64'
         run: /usr/bin/pgrep -q oahd || sudo softwareupdate --install-rosetta --agree-to-license
 
-      - name: Bridge smoke test (OpenCV ArUco, x86_64 under Rosetta)
+      - name: Bridge smoke test (OpenCV ArUco, x86_64)
         run: |
           set -o pipefail
           xcodebuild test \
