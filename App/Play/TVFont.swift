@@ -5,8 +5,12 @@ import SwiftUI
 /// macOS 13: a clean condensed sans in the spirit of broadcast graphics, our own choice (no tour
 /// branding). Falls back to the system font if a face is missing.
 enum TVFont {
+    /// The layouts were sized for the system font; this face is smaller for its point size, so it
+    /// runs 12 % up to stay readable from 8 ft (CLAUDE.md rule 9).
+    static let scale: CGFloat = 1.12
+
     static func make(_ size: CGFloat, _ weight: Font.Weight) -> Font {
-        Font.custom(name(weight), size: size)
+        Font.custom(name(weight), size: size * scale)
     }
 
     static func name(_ weight: Font.Weight) -> String {

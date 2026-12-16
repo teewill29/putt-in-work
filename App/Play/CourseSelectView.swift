@@ -238,11 +238,11 @@ struct CourseSelectView: View {
 
     private func row(_ label: String, _ value: String, _ k: CGFloat) -> some View {
         HStack(spacing: 18 * k) {
-            Text(label).font(TVFont.make(20 * k, .medium)).opacity(0.75)
+            Text(label).font(TVFont.make(24 * k, .medium)).opacity(0.8)
             Spacer(minLength: 0)
-            Text(value).font(TVFont.make(22 * k, .semibold)).monospacedDigit()
+            Text(value).font(TVFont.make(28 * k, .semibold)).monospacedDigit()
         }
-        .frame(width: 300 * k)
+        .frame(width: 380 * k)
     }
 
     // MARK: Bottom bar

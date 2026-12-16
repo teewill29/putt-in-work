@@ -93,11 +93,16 @@ extension RoundHUDModel {
                      gridOn: Bool, soundOn: Bool) -> RoundHUDModel {
         let card = r.scorecard
         let here: [GreenPutt] = r.putts.filter { $0.holeIndex == r.holeIndex }
-        let playsLike: Double = FeelDistance.playsLikeM(pathM: r.distanceToCupM, riseM: r.riseToCupM, stimpFt: r.green.stimpFt)
+        // Once the hole is over the ball is in the cup: show the hole as it played from the start
+        // (build 45 showed "0 in").
+        let from: Vec2 = r.holeDone ? r.hole.start : r.ball
+        let distance: Double = (r.cup - from).length
+        let rise: Double = r.green.rise(from: from, to: r.cup)
+        let playsLike: Double = FeelDistance.playsLikeM(pathM: distance, riseM: rise, stimpFt: r.green.stimpFt)
         let last: GreenPutt? = r.putts.last
         var m = RoundHUDModel(
-            hole: r.holeIndex + 1, courseName: r.course.name, par: r.hole.par, distanceM: r.distanceToCupM,
-            playsLikeM: playsLike, riseM: r.riseToCupM, aimOffsetM: r.aimOffsetM,
+            hole: r.holeIndex + 1, courseName: r.course.name, par: r.hole.par, distanceM: distance,
+            playsLikeM: playsLike, riseM: rise, aimOffsetM: r.holeDone ? 0 : r.aimOffsetM,
             puttNumber: (r.strokes.last ?? 0) + (r.holeDone ? 0 : 1), toPar: r.toPar, played: card.count,
             stimpFt: r.green.stimpFt, gimmeFt: Units.feet(fromMeters: r.gimmeM),
             last: last.map(ShotNumbers.init(green:)), lastHeadline: lastHeadline,

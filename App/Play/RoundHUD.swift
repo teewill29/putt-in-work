@@ -70,14 +70,16 @@ struct RoundHUD: View {
                     Spacer()
                     scoreChip(k)
                 }
-                .padding(28 * k)
+                .padding(.horizontal, 48 * k)
+                .padding(.vertical, 38 * k)
                 VStack(alignment: .trailing, spacing: 14 * k) {
                     holeBadge(k)
                     nowTiles(k)
                     Spacer()
                     miniMap(k)
                 }
-                .padding(28 * k)
+                .padding(.horizontal, 48 * k)
+                .padding(.vertical, 38 * k)
                 .frame(width: geo.size.width, alignment: .trailing)
                 VStack(spacing: 14 * k) {
                     conditionsChip(k)
@@ -90,7 +92,7 @@ struct RoundHUD: View {
                     statusChip(k)
                     chevrons(k)
                 }
-                .padding(.vertical, 28 * k)
+                .padding(.vertical, 38 * k)
                 .frame(width: geo.size.width)
             }
             .foregroundColor(.white)
