@@ -500,22 +500,21 @@ final class SceneKitGreen: GreenRenderer {
             }
             y += 1
         }
-        var materials: [SCNMaterial] = []
         for (b, list) in quads.enumerated() where !list.isEmpty {
             var verts: [SCNVector3] = [], uvs: [CGPoint] = [], idx: [Int32] = []
-            let w = 0.05
-            for (a, e, len) in list {
+            let w = 0.07
+            for (a, e, _) in list {
                 let d = (e - a).normalized
                 let n = Vec2(-d.y, d.x) * (w / 2)
-                // Three segments along the dash so it follows the turf.
+                // One solid arrow per square (u runs 0 → 1 downhill), in three pieces so it follows the turf.
                 let k0 = Int32(verts.count)
                 for s in 0...3 {
                     let f = Double(s) / 3
                     let c = a + (e - a) * f
                     verts.append(pos(c + n, 0.012))
                     verts.append(pos(c - n, 0.012))
-                    uvs.append(CGPoint(x: f * len / 0.2, y: 0))
-                    uvs.append(CGPoint(x: f * len / 0.2, y: 1))
+                    uvs.append(CGPoint(x: f, y: 0))
+                    uvs.append(CGPoint(x: f, y: 1))
                 }
                 for s in 0..<3 {
                     let k = k0 + Int32(2 * s)
@@ -527,13 +526,12 @@ final class SceneKitGreen: GreenRenderer {
             let m = SCNMaterial()
             m.lightingModel = .constant
             m.diffuse.contents = Textures.dash(color: buckets[b].1)
-            m.diffuse.wrapS = .repeat
-            m.diffuse.mipFilter = .linear  // far dashes blur instead of sparkling
+            m.diffuse.wrapS = .clamp
+            m.diffuse.mipFilter = .linear  // far arrows blur instead of sparkling
             m.isDoubleSided = true
             m.writesToDepthBuffer = false
             m.transparencyMode = .aOne
             geo.materials = [m]
-            materials.append(m)
             let node = SCNNode(geometry: geo)
             node.renderingOrder = 6
             root.addChildNode(node)
@@ -556,14 +554,8 @@ final class SceneKitGreen: GreenRenderer {
         while gy <= hi.y { let yy = gy; trace({ Vec2($0, yy) }, from: lo.x, to: hi.x); gy += 1 }
         let gridColor = NSColor(white: 1, alpha: 0.6)
         for l in lines { root.addChildNode(ribbon(l, width: 0.03, color: gridColor, lift: 0.01)) }
-        // Flow: slide every dash pattern downhill, whole texture periods per loop so it doesn't jump.
-        let mats = materials
-        let flow = SCNAction.customAction(duration: 1) { _, elapsed in
-            let shift = -Double(elapsed) * 2
-            for m in mats { m.diffuse.contentsTransform = SCNMatrix4MakeTranslation(CGFloat(shift), 0, 0) }
-        }
-        root.runAction(.repeatForever(flow))
-        gridFlows = !materials.isEmpty
+        // Static arrows: build 38's sliding dash pattern broke each dash into pieces and read as a glitch.
+        gridFlows = false
         return root
     }
 

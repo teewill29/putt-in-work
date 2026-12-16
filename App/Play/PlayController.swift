@@ -565,7 +565,12 @@ final class PlayController: ObservableObject {
 
     var targetText: String {
         if modeChoice == .read { return readPutt.map { Self.distanceText($0.read.distanceM) } ?? "—" }
-        if modeChoice.isRound, let r = round { return Self.distanceText(r.distanceToCupM) }
+        if modeChoice.isRound, let r = round {
+            // After the last putt the ball is in the cup: show the score, not "0 in".
+            if r.isFinished { let tp = r.toPar; return tp == 0 ? "E" : (tp > 0 ? "+\(tp)" : "\(tp)") }
+            if r.holeDone { return "Done" }
+            return Self.distanceText(r.distanceToCupM)
+        }
         return "\(Int(Units.feet(fromMeters: holeTargetM).rounded())) ft"
     }
 
@@ -623,6 +628,8 @@ final class PlayController: ObservableObject {
         }
         if modeChoice.isRound {
             guard let r = round else { return [] }
+            if r.isFinished { return ["\(r.course.name) · \(r.scorecard.reduce(0) { $0 + $1.strokes }) putts"] }
+            if r.holeDone { return [] }
             var l: [String] = []
             let rise = r.riseToCupM
             let riseIn = Units.inches(fromMeters: abs(rise))
