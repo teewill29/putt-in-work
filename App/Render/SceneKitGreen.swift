@@ -36,6 +36,7 @@ final class SceneKitGreen: GreenRenderer {
     var animatesCamera = true
     private var newGreen = true
     private var gliding = false
+    private var cameraPlaced = false
     /// Heights are drawn this many times taller than they are, so a 2 % slope shows in the
     /// shading and the grid's drape (physics, numbers and the ball's path use the true heights).
     static let relief = 2.0
@@ -202,6 +203,7 @@ final class SceneKitGreen: GreenRenderer {
         trail?.removeFromParentNode()
         trail = nil
         newGreen = true
+        cameraPlaced = false
         let t = buildTerrain(g)
         scene.rootNode.addChildNode(t.node)
         terrain = t.node
@@ -379,6 +381,10 @@ final class SceneKitGreen: GreenRenderer {
     private func placeCamera() {
         guard green != nil else { return }
         let toCup = cupPos - ballPos
+        // Ball in the cup (holed or a gimme): there's no "toward the hole", so keep the view the
+        // putt was played from instead of swinging to a fixed direction (owner's hole 18 photo).
+        if toCup.length < 0.3, cameraPlaced { return }
+        cameraPlaced = true
         let d = max(0.6, toCup.length)
         let u = toCup.length > 0.01 ? toCup / toCup.length : Vec2(1, 0)
         let back = 1.6 + 0.06 * d
