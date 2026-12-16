@@ -224,19 +224,13 @@ enum Textures {
         return NSImage(cgImage: cgImage(w, h, px), size: NSSize(width: w, height: h))
     }
 
-    /// A dash in `color`: rounded, opaque first 60 %, clear after; repeats along the dash.
-    /// A dark edge keeps it readable on light turf.
-    /// A dash in `color`: rounded, opaque first 60 %, clear after; repeats along the grid's
-    /// downhill marks and slides downhill (the owner likes the moving dashes: their speed shows
-    /// how hard the putt breaks). A dark edge keeps it readable on light turf.
-    static func dash(color: NSColor) -> NSImage {
-        image(64, 16) { c in
-            c.setFillColor(NSColor(white: 0, alpha: 0.35).cgColor)
-            c.addPath(CGPath(roundedRect: CGRect(x: 1, y: 1, width: 40, height: 14), cornerWidth: 7, cornerHeight: 7, transform: nil))
-            c.fillPath()
+    /// One period of the slope grid's dots: a white dot with a dark rim, the rest clear.
+    static func dot(color: NSColor) -> NSImage {
+        image(80, 16) { c in
+            c.setFillColor(NSColor(white: 0, alpha: 0.4).cgColor)
+            c.fillEllipse(in: CGRect(x: 1, y: 1, width: 14, height: 14))
             c.setFillColor(color.cgColor)
-            c.addPath(CGPath(roundedRect: CGRect(x: 3, y: 3, width: 36, height: 10), cornerWidth: 5, cornerHeight: 5, transform: nil))
-            c.fillPath()
+            c.fillEllipse(in: CGRect(x: 2.5, y: 2.5, width: 11, height: 11))
         }
     }
 

@@ -71,7 +71,9 @@ public enum ReadSolver {
         // Make sure `hi` gets there (steep uphill putts need more).
         var hiPass = trial(surface, sim, ball: ball, cup: cup, directionRad: directionRad, speedMps: hi)
         var grow = 0
-        while hiPass.pastM < pastM, grow < 6 {
+        // Capped well above any putt (a ball sitting off the green's edge could otherwise grow
+        // the trial to 10+ m/s and roll it off the map).
+        while hiPass.pastM < pastM, grow < 6, hi < 8 {
             lo = hi
             hi *= 1.6
             hiPass = trial(surface, sim, ball: ball, cup: cup, directionRad: directionRad, speedMps: hi)

@@ -577,10 +577,13 @@ final class SceneKitGreen: GreenRenderer {
 
     // MARK: Slope grid
 
-    /// The slope grid: white lines every 1 m draped on the green, and in each square a dash
-    /// pointing straight downhill, longer and warmer the steeper it is, its pattern flowing
-    /// downhill. Sized to read from 8 ft on a TV (build 36's 8 mm lines vanished past a few feet).
+    /// The slope grid: red lines every 1 m draped on the green, white dots flowing along them.
     private func buildSlopeGrid(_ g: Green, origin: Vec2, along u: Vec2) -> SCNNode {
+        // GSPro style (owner, after build 47): thin red grid lines, squared to the aim line, with
+        // white dots riding ON the lines. Each 1 m piece of line carries dots that slide toward its
+        // downhill end, at a speed set by how steep it falls along that line: dots on the lines
+        // across the putt show the break, dots on the lines along it show up/downhill. Flat
+        // pieces keep still dots.
         let root = SCNNode()
         // Grid coordinates: a along the aim line from the ball, b across it (left +).
         let n = Vec2(-u.y, u.x)
@@ -590,73 +593,8 @@ final class SceneKitGreen: GreenRenderer {
             let q = Vec2((p - origin).dot(u), (p - origin).dot(n))
             lo = Vec2(min(lo.x, q.x), min(lo.y, q.y)); hi = Vec2(max(hi.x, q.x), max(hi.y, q.y))
         }
-        // Steepness buckets: slope upper bounds and colors (SPEC.md "Look on the TV").
-        let buckets: [(Double, NSColor)] = [(0.01, NSColor(calibratedRed: 0.25, green: 0.6, blue: 1, alpha: 1)),
-                                            (0.02, NSColor(calibratedRed: 0.3, green: 0.95, blue: 0.95, alpha: 1)),
-                                            (0.03, NSColor(calibratedRed: 1, green: 0.92, blue: 0.15, alpha: 1)),
-                                            (0.04, NSColor(calibratedRed: 1, green: 0.55, blue: 0.1, alpha: 1)),
-                                            (1.0, NSColor(calibratedRed: 1, green: 0.15, blue: 0.15, alpha: 1))]
-        var quads = [[(Vec2, Vec2, Double)]](repeating: [], count: buckets.count)
-        var flows: [(SCNMaterial, Double)] = []
-        var y = lo.y.rounded(.down) + 0.5
-        while y <= hi.y {
-            var x = lo.x.rounded(.down) + 0.5
-            while x <= hi.x {
-                let p = world(Vec2(x, y))
-                if g.insetDistance(p) > 0.3 {
-                    let grad = g.gradient(at: p)
-                    let sl = grad.length
-                    if sl > 0.002 {
-                        let down = -grad / sl
-                        let len = 0.25 + 0.45 * min(1, sl / 0.04)
-                        let b = buckets.firstIndex { sl < $0.0 } ?? buckets.count - 1
-                        quads[b].append((p - down * (len / 2), p + down * (len / 2), len))
-                    }
-                }
-                x += 1
-            }
-            y += 1
-        }
-        for (b, list) in quads.enumerated() where !list.isEmpty {
-            var verts: [SCNVector3] = [], uvs: [CGPoint] = [], idx: [Int32] = []
-            let w = 0.05
-            for (a, e, len) in list {
-                let d = (e - a).normalized
-                let n = Vec2(-d.y, d.x) * (w / 2)
-                // A row of dashes (one texture period per 0.2 m), in three pieces so it follows the turf.
-                let k0 = Int32(verts.count)
-                for s in 0...3 {
-                    let f = Double(s) / 3
-                    let c = a + (e - a) * f
-                    verts.append(pos(c + n, 0.012))
-                    verts.append(pos(c - n, 0.012))
-                    uvs.append(CGPoint(x: f * len / 0.2, y: 0))
-                    uvs.append(CGPoint(x: f * len / 0.2, y: 1))
-                }
-                for s in 0..<3 {
-                    let k = k0 + Int32(2 * s)
-                    idx += [k, k + 1, k + 2, k + 1, k + 3, k + 2]
-                }
-            }
-            let geo = SCNGeometry(sources: [SCNGeometrySource(vertices: verts), SCNGeometrySource(textureCoordinates: uvs)],
-                                  elements: [SCNGeometryElement(indices: idx, primitiveType: .triangles)])
-            let m = SCNMaterial()
-            m.lightingModel = .constant
-            m.diffuse.contents = Textures.dash(color: buckets[b].1)
-            m.diffuse.wrapS = .repeat
-            m.diffuse.mipFilter = .linear  // far dashes blur instead of sparkling
-            m.isDoubleSided = true
-            m.writesToDepthBuffer = false
-            m.transparencyMode = .aOne
-            geo.materials = [m]
-            let lower: Double = b == 0 ? 0 : buckets[b - 1].0
-            let upper: Double = min(buckets[b].0, 0.06)
-            flows.append((m, Self.dashSpeedMps(forSlope: (lower + upper) / 2)))
-            let node = SCNNode(geometry: geo)
-            node.renderingOrder = 6
-            root.addChildNode(node)
-        }
-        // White 1 m grid draped on the green.
+        // Grid lines (1 m), cut where they leave the green.
+        let step = 0.2
         var lines: [[Vec2]] = []
         func trace(_ point: (Double) -> Vec2, from t0: Double, to t1: Double) {
             var seg: [Vec2] = []
@@ -664,24 +602,85 @@ final class SceneKitGreen: GreenRenderer {
             while t <= t1 {
                 let p = world(point(t))
                 if g.contains(p) { seg.append(p) } else { if seg.count > 1 { lines.append(seg) }; seg = [] }
-                t += 0.2
+                t += step
             }
             if seg.count > 1 { lines.append(seg) }
         }
+        // Lines on whole meters from the ball, so the ball sits on a crossing.
         var gx = lo.x.rounded(.down)
         while gx <= hi.x { let x = gx; trace({ Vec2(x, $0) }, from: lo.y, to: hi.y); gx += 1 }
         var gy = lo.y.rounded(.down)
         while gy <= hi.y { let yy = gy; trace({ Vec2($0, yy) }, from: lo.x, to: hi.x); gy += 1 }
-        let gridColor = NSColor(white: 1, alpha: 0.6)
-        for l in lines { root.addChildNode(ribbon(l, width: 0.03, color: gridColor, lift: 0.01)) }
-        // Flow: each steepness band's dashes slide downhill at their own speed, faster where it's
-        // steeper, so the speed reads as how hard the putt breaks. Driven by wall-clock time so
-        // the loop never jumps.
-        let mats = flows
+        let lineColor = NSColor(calibratedRed: 0.95, green: 0.22, blue: 0.18, alpha: 0.9)
+        for l in lines { root.addChildNode(ribbon(l, width: 0.014, color: lineColor, lift: 0.01)) }
+
+        // Dots: 1 m pieces of each line, bucketed by the slope along them (speed bands).
+        let edges: [Double] = [0.002, 0.005, 0.01, 0.015, 0.02, 0.03, 0.045, 1.0]
+        var pieces = [[[Vec2]]](repeating: [], count: edges.count)
+        let perPiece = Int((1.0 / step).rounded())
+        for l in lines {
+            var a = 0
+            while a < l.count - 1 {
+                let b = min(l.count - 1, a + perPiece)
+                var pts = Array(l[a...b])
+                a = b
+                guard let f = pts.first, let e = pts.last, (e - f).length > 0.15 else { continue }
+                let t = (e - f).normalized
+                let mid = f + (e - f) * 0.5
+                let downAlong: Double = -g.gradient(at: mid).dot(t)
+                if downAlong < 0 { pts.reverse() }  // dots run from the high end to the low end
+                let sl = abs(downAlong)
+                let bucket = edges.firstIndex { sl < $0 } ?? edges.count - 1
+                pieces[bucket].append(pts)
+            }
+        }
+        let periodM = 0.3, width = 0.06
+        var flows: [(SCNMaterial, Double)] = []
+        for (bkt, list) in pieces.enumerated() where !list.isEmpty {
+            var verts: [SCNVector3] = [], uvs: [CGPoint] = [], idx: [Int32] = []
+            for pts in list {
+                let k0 = Int32(verts.count)
+                var along = 0.0
+                for (i, p) in pts.enumerated() {
+                    if i > 0 { along += (p - pts[i - 1]).length }
+                    let a = pts[max(0, i - 1)], b = pts[min(pts.count - 1, i + 1)]
+                    let d = (b - a).normalized
+                    let side = Vec2(-d.y, d.x) * (width / 2)
+                    verts.append(pos(p + side, 0.014))
+                    verts.append(pos(p - side, 0.014))
+                    uvs.append(CGPoint(x: along / periodM, y: 0))
+                    uvs.append(CGPoint(x: along / periodM, y: 1))
+                    if i > 0 {
+                        let k = k0 + Int32(2 * i)
+                        idx += [k - 2, k - 1, k, k - 1, k + 1, k]
+                    }
+                }
+            }
+            let geo = SCNGeometry(sources: [SCNGeometrySource(vertices: verts), SCNGeometrySource(textureCoordinates: uvs)],
+                                  elements: [SCNGeometryElement(indices: idx, primitiveType: .triangles)])
+            let m = SCNMaterial()
+            m.lightingModel = .constant
+            m.diffuse.contents = Textures.dot(color: .white)
+            m.diffuse.wrapS = .repeat
+            m.diffuse.mipFilter = .linear  // far dots blur instead of sparkling
+            m.isDoubleSided = true
+            m.writesToDepthBuffer = false
+            m.transparencyMode = .aOne
+            geo.materials = [m]
+            let lower: Double = bkt == 0 ? 0 : edges[bkt - 1]
+            let upper: Double = min(edges[bkt], 0.06)
+            flows.append((m, bkt == 0 ? 0 : Self.dashSpeedMps(forSlope: (lower + upper) / 2)))
+            let node = SCNNode(geometry: geo)
+            node.renderingOrder = 6
+            root.addChildNode(node)
+        }
+        // Flow: each band's dots slide downhill at its own speed. Driven by wall-clock time so the
+        // loop never jumps.
+        let mats = flows.filter { $0.1 > 0 }
         let flow = SCNAction.customAction(duration: 1) { _, _ in
             let t = CACurrentMediaTime()
             for (m, speed) in mats {
-                let shift = -(t * speed / 0.2).truncatingRemainder(dividingBy: 1)
+                let shift = -(t * speed / periodM).truncatingRemainder(dividingBy: 1)
                 m.diffuse.contentsTransform = SCNMatrix4MakeTranslation(CGFloat(shift), 0, 0)
             }
         }
@@ -692,7 +691,7 @@ final class SceneKitGreen: GreenRenderer {
 
     // MARK: Helpers
 
-    /// How fast the grid's dashes slide downhill for a slope (fraction): 0.16 m/s at 0.5 %,
+    /// How fast the grid's dots slide downhill for a slope (fraction): 0.16 m/s at 0.5 %,
     /// 0.40 m/s at 2.5 %, 0.70 m/s at 5 %.
     static func dashSpeedMps(forSlope slope: Double) -> Double {
         let percent: Double = slope * 100

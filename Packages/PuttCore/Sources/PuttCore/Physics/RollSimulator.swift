@@ -59,6 +59,9 @@ public struct RollSimulator: Sendable {
     /// Cup (PHYSICS.md section 3): while the ball's center is over the hole there's no friction
     /// or slope force, it moves straight. It's holed after `dropTimeSec` over the hole, or if it
     /// stops there; leaving the hole sooner is a lip-out and the roll carries on.
+    /// Further than any putt: a roll past this from its start is stopped (reported timed out).
+    static let runawayM = 200.0
+
     public func simulate(on surface: Surface, from start: Vec2, initialVelocity: Vec2, cup: Vec2? = nil) -> RollResult {
         let dt = timeStepSec
         let g = Physics.gravityMps2
@@ -127,7 +130,12 @@ public struct RollSimulator: Sendable {
             }
 
             let dp = (v + vNew) * (0.5 * stepDt)
-            p += dp
+            // A runaway (a solver's trial speed far off the green onto extrapolated ground): stop
+            // here rather than let the numbers overflow (build 47's snapshot run trapped on one).
+            let next = p + dp
+            guard next.x.isFinite, next.y.isFinite, vNew.x.isFinite, vNew.y.isFinite,
+                  (next - start).length < Self.runawayM else { break }
+            p = next
             pathLength += dp.length
             v = vNew
             t += stepDt

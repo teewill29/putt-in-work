@@ -76,4 +76,23 @@ final class ReadSolverTests: XCTestCase {
             XCTAssertEqual(r.feelM, rule, accuracy: max(0.3, 0.08 * r.distanceM), "hole \(i + 1)")
         }
     }
+
+    /// Build 47's snapshot run trapped: a ball left in the collar after a long putt, the solver
+    /// grew its trial speed past 10 m/s and the roll left the map until a coordinate overflowed.
+    func testBallOffTheGreenEdgeDoesNotTrap() {
+        let course = Course.generated(seed: 4, holes: 3)
+        for h in course.holes {
+            let g = course.green(for: h)
+            let cup = g.cups[h.cupIndex]
+            // Every outline point pushed 0.9 m outward from the cup.
+            for p in stride(from: 0, to: g.outline.count, by: max(1, g.outline.count / 12)).map({ g.outline[$0] }) {
+                let out = p + (p - cup).normalized * 0.9
+                _ = ReadSolver.solve(green: g, ball: out, cup: cup)
+            }
+            let r = RollSimulator().simulate(on: g, from: h.start, launchSpeedMps: 60, directionRad: 0.3)
+            XCTAssertTrue(r.finalPosition.x.isFinite && r.finalPosition.y.isFinite)
+            XCTAssertLessThan((r.finalPosition - h.start).length, 201)
+            _ = g.heights.sample(Vec2(.nan, .infinity))
+        }
+    }
 }

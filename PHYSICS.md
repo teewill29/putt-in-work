@@ -54,7 +54,7 @@ Check: a dead-center putt crosses 0.108 m of hole, so the maximum make speed is 
 ## 4. Off the green
 
 - The green has an outline polygon. Outside it is fringe with `a_r × 3` (tunable).
-- If the ball ends up more than 1.5 m outside the outline, it's out of bounds: re-place it at the nearest green edge with a 1-stroke penalty.
+- If the ball ends up past the fringe (more than 0.9 m outside the outline, the collar drawn on the TV) it's in the rough and out of bounds: 1-stroke penalty and replay from where it was hit, like OB off a tee (owner, after build 47; was 1.5 m and back to the edge).
 
 ## 5. Carpet calibration (validation mode)
 

@@ -1068,7 +1068,7 @@ final class PlayController: ObservableObject {
         if abs(Units.inches(fromMeters: along)) >= 0.5 { parts.append(Self.lengthText(along) + (along > 0 ? " long" : " short")) }
         if abs(Units.inches(fromMeters: side)) >= 0.5 { parts.append(Self.lengthText(side) + (side > 0 ? " left" : " right")) }
         var t = parts.isEmpty ? "Lip!" : parts.joined(separator: ", ")
-        if p.outOfBounds { t += " · off the green, +1" }
+        if p.outOfBounds { t += " · in the rough, +1, replay" }
         return t
     }
 

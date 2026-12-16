@@ -88,9 +88,10 @@ public struct GreenPutt: Sendable {
     public var rollOutSpeedMps: Double
     public var launchSpeedMps: Double
     public var roll: RollResult
-    /// Ended more than `outOfBoundsM` outside the green: replaced at the edge, one stroke penalty.
+    /// Came to rest past the fringe (more than `outOfBoundsM` outside the green, in the rough):
+    /// one stroke penalty and replayed from where it was hit, like out of bounds off a tee.
     public var outOfBounds: Bool
-    /// Where the next putt is played from (the rest spot, the edge after OOB, or the cup).
+    /// Where the next putt is played from (the rest spot, the same spot after OOB, or the cup).
     public var nextLie: Vec2
     /// Stopped inside the gimme circle: the hole is finished with one more stroke.
     public var gimme = false
@@ -117,7 +118,9 @@ public struct Round: Sendable {
     public var maxStrokes = 6
     /// Gimme circle radius (0 = none): a putt that stops this close is holed with one more stroke.
     public var gimmeM = 0.0
-    public static let outOfBoundsM = 1.5
+    /// The fringe's width (the collar drawn on the TV): past it is the rough, out of bounds
+    /// (owner, after build 47; was 1.5 m and back to the edge).
+    public static let outOfBoundsM = 0.9
     private let simulator = RollSimulator(sampleIntervalSec: 1.0 / 120.0, maxDurationSec: 30)
 
     public init(course: Course) {
@@ -169,9 +172,7 @@ public struct Round: Sendable {
             let edge = green.nearestEdgePoint(to: lie)
             if edge.distanceM > Self.outOfBoundsM {
                 oob = true
-                // Back onto the green, a ball's width inside the edge.
-                let inward = (edge.point - lie).normalized
-                lie = edge.point + inward * (2 * Ball.radiusM)
+                lie = ball  // stroke and distance: replay from the same spot
             }
         }
         let gimme = roll.outcome != .holed && !oob && gimmeM > 0 && (lie - cup).length <= gimmeM

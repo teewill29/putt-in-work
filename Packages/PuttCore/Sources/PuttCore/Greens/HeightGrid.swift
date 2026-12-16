@@ -61,7 +61,9 @@ public struct HeightGrid: Equatable, Sendable {
     }
 
     private func cell(_ p: Vec2) -> (i: Int, j: Int, fx: Double, fy: Double) {
-        let gx = (p.x - origin.x) / cellSizeM, gy = (p.y - origin.y) / cellSizeM
+        // Clamped before Int(): a non-finite or huge coordinate traps the conversion.
+        func safe(_ v: Double) -> Double { v.isFinite ? Swift.min(Swift.max(v, -1e6), 1e6) : 0 }
+        let gx = safe((p.x - origin.x) / cellSizeM), gy = safe((p.y - origin.y) / cellSizeM)
         let i = Swift.min(Swift.max(Int(floor(gx)), 0), cols - 2)
         let j = Swift.min(Swift.max(Int(floor(gy)), 0), rows - 2)
         return (i, j, gx - Double(i), gy - Double(j))

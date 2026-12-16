@@ -93,10 +93,34 @@ final class RoundTests: XCTestCase {
         var r = Round(course: Course.generated(seed: 8, holes: 1))
         // Aim directly away from the cup, very hard: off the green and far beyond.
         r.aimPoint = r.ball + (r.ball - r.cup)
+        let start = r.ball
         let putt = r.play(rollOutSpeedMps: 6, launchSpeedMps: 8, startLineRad: 0)!
         XCTAssertTrue(putt.outOfBounds)
-        XCTAssertTrue(r.green.contains(r.ball))
+        XCTAssertEqual(r.ball, start, "replayed from where it was hit")
+        XCTAssertEqual(putt.nextLie, start)
         XCTAssertEqual(r.strokes, [2])
+    }
+
+    func testRestingInTheFringeIsNoPenalty() {
+        // A putt that stops just off the green, inside the fringe, is played from there.
+        let r0 = Round(course: Course.generated(seed: 8, holes: 1))
+        var found = false
+        for v in stride(from: 0.4, through: 4.0, by: 0.02) {
+            var r = r0
+            r.aimPoint = r.ball + (r.ball - r.cup)
+            let start = r.ball
+            let putt = r.play(rollOutSpeedMps: v, launchSpeedMps: v, startLineRad: 0)!
+            let off = r.green.contains(putt.roll.finalPosition) ? 0 : r.green.nearestEdgePoint(to: putt.roll.finalPosition).distanceM
+            if off > 0.05 && off < Round.outOfBoundsM - 0.05 {
+                XCTAssertFalse(putt.outOfBounds)
+                XCTAssertNotEqual(r.ball, start)
+                XCTAssertEqual(r.strokes, [1])
+                found = true
+                break
+            }
+            if off > Round.outOfBoundsM { XCTAssertTrue(putt.outOfBounds); XCTAssertEqual(r.ball, start) }
+        }
+        XCTAssertTrue(found, "some speed should stop in the fringe")
     }
 
     func testPickUpAtMaxStrokes() {
