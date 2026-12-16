@@ -756,15 +756,10 @@ final class PlayController: ObservableObject {
         guard let r = round else { return "" }
         if p.holed, let s = r.strokes.last {
             let d = s - r.hole.par
-            switch d {
-            case ..<(-1): return "Holed! \(d) under par"
-            case -1: return "Holed! Birdie"
-            case 0: return "Holed! Par"
-            case 1: return "Holed · Bogey"
-            case 2: return "Holed · Double bogey"
-            default: return "Holed · +\(d)"
-            }
+            return d <= 0 ? "Holed! " + Self.scoreName(d) : "Holed · " + Self.scoreName(d)
         }
+        // Inside the gimme circle: the score with the gimme counted, e.g. "Bogey (gimme)".
+        if p.gimme, let s = r.strokes.last { return Self.scoreName(s - r.hole.par) + " (gimme)" }
         if r.holeDone { return "Picked up" }
         let toCup = p.cup - p.from
         let rest = p.roll.finalPosition - p.cup
@@ -778,8 +773,23 @@ final class PlayController: ObservableObject {
         return t
     }
 
+    /// "Par", "Bogey", "Birdie"… for strokes relative to par.
+    static func scoreName(_ toPar: Int) -> String {
+        switch toPar {
+        case ..<(-2): return "\(-toPar) under par"
+        case -2: return "Eagle"
+        case -1: return "Birdie"
+        case 0: return "Par"
+        case 1: return "Bogey"
+        case 2: return "Double bogey"
+        case 3: return "Triple bogey"
+        default: return "+\(toPar)"
+        }
+    }
+
     static func greenResultColor(_ p: GreenPutt) -> Color {
         if p.holed { return .green }
+        if p.gimme { return Color(red: 0.6, green: 1, blue: 0.6) }
         if p.outOfBounds { return Color(red: 1, green: 0.45, blue: 0.4) }
         return p.leaveM <= Units.meters(fromFeet: 3) ? Color(red: 0.6, green: 1, blue: 0.6) : .orange
     }

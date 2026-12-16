@@ -226,28 +226,16 @@ enum Textures {
 
     /// A dash in `color`: rounded, opaque first 60 %, clear after; repeats along the dash.
     /// A dark edge keeps it readable on light turf.
-    /// A downhill arrow for the slope grid: rounded shaft, arrowhead at the right (downhill) end,
-    /// dark edge so it reads on light and dark turf.
+    /// A dash in `color`: rounded, opaque first 60 %, clear after; repeats along the grid's
+    /// downhill marks and slides downhill (the owner likes the moving dashes: their speed shows
+    /// how hard the putt breaks). A dark edge keeps it readable on light turf.
     static func dash(color: NSColor) -> NSImage {
-        image(128, 32) { c in
-            func arrow(inset: CGFloat) -> CGPath {
-                let p = CGMutablePath()
-                let mid: CGFloat = 16, shaft: CGFloat = 6 - inset, head: CGFloat = 14 - inset
-                p.move(to: CGPoint(x: 6 + inset, y: mid - shaft))
-                p.addLine(to: CGPoint(x: 92, y: mid - shaft))
-                p.addLine(to: CGPoint(x: 92, y: mid - head))
-                p.addLine(to: CGPoint(x: 124 - 1.6 * inset, y: mid))
-                p.addLine(to: CGPoint(x: 92, y: mid + head))
-                p.addLine(to: CGPoint(x: 92, y: mid + shaft))
-                p.addLine(to: CGPoint(x: 6 + inset, y: mid + shaft))
-                p.closeSubpath()
-                return p
-            }
-            c.setFillColor(NSColor(white: 0, alpha: 0.45).cgColor)
-            c.addPath(arrow(inset: 0))
+        image(64, 16) { c in
+            c.setFillColor(NSColor(white: 0, alpha: 0.35).cgColor)
+            c.addPath(CGPath(roundedRect: CGRect(x: 1, y: 1, width: 40, height: 14), cornerWidth: 7, cornerHeight: 7, transform: nil))
             c.fillPath()
             c.setFillColor(color.cgColor)
-            c.addPath(arrow(inset: 2.5))
+            c.addPath(CGPath(roundedRect: CGRect(x: 3, y: 3, width: 36, height: 10), cornerWidth: 5, cornerHeight: 5, transform: nil))
             c.fillPath()
         }
     }

@@ -47,6 +47,20 @@ public struct MatCalibration: Codable, Equatable, Sendable {
 
     public var cameraHeightM: Double { pose.cameraPosition.z }
 
+    /// How far the solved camera height moved from an earlier setup of the same camera, as a
+    /// fraction (0.3 = 30 %). The lens calibration fixes the focal length, so if the camera's
+    /// picture zooms (Continuity Camera can come back cropped after reconnecting) the solved
+    /// height jumps even though nothing moved, and every distance would be off. Small nudges of
+    /// the arm stay well under 10 %.
+    public func heightChange(from previous: MatCalibration) -> Double {
+        let before = previous.cameraHeightM
+        guard before > 0 else { return 0 }
+        return abs(cameraHeightM - before) / before
+    }
+
+    /// A height change above this is treated as a zoomed or re-cropped picture, not a nudge.
+    public static let zoomSuspectFraction = 0.15
+
     /// Angle between the camera's view direction and straight down.
     public var tiltRad: Double {
         let r = pose.rotation

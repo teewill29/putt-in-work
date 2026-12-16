@@ -267,6 +267,25 @@ final class MatCalibrationTests: XCTestCase {
         XCTAssertEqual(atan2(d.y, d.x), 0.02, accuracy: 0.1 * .pi / 180, "start direction within 0.1°")
     }
 
+    func testZoomedPictureShowsAsAHeightJumpButANudgeDoesNot() throws {
+        let cam = DownCamera()
+        let truth = diagramCrosses()
+        let layout = try MarkerLayoutSolver.solve(markerCount: 5, distances: measuredDistances(truth)).get()
+        let px = truth.map { cam.project($0.x, $0.y) }
+        func solve(_ pts: [Vec2]) throws -> MatCalibration {
+            try MatCalibration.solve(layout: layout, crossesPx: pts, lens: cam.lens, lensCreatedAt: Date(),
+                                     cameraID: "test", cameraName: "test", createdAt: Date()).get()
+        }
+        let before = try solve(px)
+        // The arm nudged: the whole picture shifts a few pixels.
+        let nudged = try solve(px.map { $0 + Vec2(6, -4) })
+        XCTAssertLessThan(nudged.heightChange(from: before), 0.05)
+        // The picture comes back cropped 1.4× about its center (Continuity Camera reconnecting zoomed).
+        let c = Vec2(cam.cx, cam.cy)
+        let zoomed = try solve(px.map { c + ($0 - c) * 1.4 })
+        XCTAssertGreaterThan(zoomed.heightChange(from: before), MatCalibration.zoomSuspectFraction)
+    }
+
     func testOutOfOrderClicksAreRejected() throws {
         let cam = DownCamera()
         let truth = diagramCrosses()

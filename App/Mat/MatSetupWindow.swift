@@ -156,6 +156,13 @@ final class MatSetupSession: ObservableObject {
             result = m
             phase = .solved
             var lines = [Self.summary(m)]
+            if let before = CalibrationStore.loadMat(cameraID: cameraID, width: m.width, height: m.height),
+               m.heightChange(from: before) > MatCalibration.zoomSuspectFraction {
+                let was: String = MeasuredLength.feetInchesText(meters: before.cameraHeightM)
+                lines.append("WARNING: last setup put the camera at \(was). If you didn't move it, the camera's picture "
+                             + "zoomed (the iPhone can reconnect cropped) and distances would be wrong. "
+                             + "Quit Putt In Work, reopen it and set the marks again.")
+            }
             switch m.quality {
             case .good:
                 lines.append("Return saves it.")

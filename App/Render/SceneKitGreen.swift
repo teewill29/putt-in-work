@@ -481,6 +481,7 @@ final class SceneKitGreen: GreenRenderer {
                                             (0.04, NSColor(calibratedRed: 1, green: 0.55, blue: 0.1, alpha: 1)),
                                             (1.0, NSColor(calibratedRed: 1, green: 0.15, blue: 0.15, alpha: 1))]
         var quads = [[(Vec2, Vec2, Double)]](repeating: [], count: buckets.count)
+        var flows: [(SCNMaterial, Double)] = []
         var y = lo.y.rounded(.down) + 0.5
         while y <= hi.y {
             var x = lo.x.rounded(.down) + 0.5
@@ -502,19 +503,19 @@ final class SceneKitGreen: GreenRenderer {
         }
         for (b, list) in quads.enumerated() where !list.isEmpty {
             var verts: [SCNVector3] = [], uvs: [CGPoint] = [], idx: [Int32] = []
-            let w = 0.07
-            for (a, e, _) in list {
+            let w = 0.05
+            for (a, e, len) in list {
                 let d = (e - a).normalized
                 let n = Vec2(-d.y, d.x) * (w / 2)
-                // One solid arrow per square (u runs 0 → 1 downhill), in three pieces so it follows the turf.
+                // A row of dashes (one texture period per 0.2 m), in three pieces so it follows the turf.
                 let k0 = Int32(verts.count)
                 for s in 0...3 {
                     let f = Double(s) / 3
                     let c = a + (e - a) * f
                     verts.append(pos(c + n, 0.012))
                     verts.append(pos(c - n, 0.012))
-                    uvs.append(CGPoint(x: f, y: 0))
-                    uvs.append(CGPoint(x: f, y: 1))
+                    uvs.append(CGPoint(x: f * len / 0.2, y: 0))
+                    uvs.append(CGPoint(x: f * len / 0.2, y: 1))
                 }
                 for s in 0..<3 {
                     let k = k0 + Int32(2 * s)
@@ -526,12 +527,15 @@ final class SceneKitGreen: GreenRenderer {
             let m = SCNMaterial()
             m.lightingModel = .constant
             m.diffuse.contents = Textures.dash(color: buckets[b].1)
-            m.diffuse.wrapS = .clamp
-            m.diffuse.mipFilter = .linear  // far arrows blur instead of sparkling
+            m.diffuse.wrapS = .repeat
+            m.diffuse.mipFilter = .linear  // far dashes blur instead of sparkling
             m.isDoubleSided = true
             m.writesToDepthBuffer = false
             m.transparencyMode = .aOne
             geo.materials = [m]
+            let lower: Double = b == 0 ? 0 : buckets[b - 1].0
+            let upper: Double = min(buckets[b].0, 0.06)
+            flows.append((m, Self.dashSpeedMps(forSlope: (lower + upper) / 2)))
             let node = SCNNode(geometry: geo)
             node.renderingOrder = 6
             root.addChildNode(node)
@@ -554,12 +558,30 @@ final class SceneKitGreen: GreenRenderer {
         while gy <= hi.y { let yy = gy; trace({ Vec2($0, yy) }, from: lo.x, to: hi.x); gy += 1 }
         let gridColor = NSColor(white: 1, alpha: 0.6)
         for l in lines { root.addChildNode(ribbon(l, width: 0.03, color: gridColor, lift: 0.01)) }
-        // Static arrows: build 38's sliding dash pattern broke each dash into pieces and read as a glitch.
-        gridFlows = false
+        // Flow: each steepness band's dashes slide downhill at their own speed, faster where it's
+        // steeper, so the speed reads as how hard the putt breaks. Driven by wall-clock time so
+        // the loop never jumps.
+        let mats = flows
+        let flow = SCNAction.customAction(duration: 1) { _, _ in
+            let t = CACurrentMediaTime()
+            for (m, speed) in mats {
+                let shift = -(t * speed / 0.2).truncatingRemainder(dividingBy: 1)
+                m.diffuse.contentsTransform = SCNMatrix4MakeTranslation(CGFloat(shift), 0, 0)
+            }
+        }
+        root.runAction(.repeatForever(flow))
+        gridFlows = !mats.isEmpty
         return root
     }
 
     // MARK: Helpers
+
+    /// How fast the grid's dashes slide downhill for a slope (fraction): 0.16 m/s at 0.5 %,
+    /// 0.40 m/s at 2.5 %, 0.70 m/s at 5 %.
+    static func dashSpeedMps(forSlope slope: Double) -> Double {
+        let percent: Double = slope * 100
+        return 0.1 + 0.12 * percent
+    }
 
     private func updateRenderLoop() {
         let gridOn = slopeGridVisible && gridNode != nil && gridFlows

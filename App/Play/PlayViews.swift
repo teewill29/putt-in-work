@@ -45,9 +45,10 @@ struct TVHUD: View {
                     Spacer()
                     VStack(spacing: 16 * k) {
                         card(k)
-                        if let r = play.round, play.modeChoice.isRound, r.isFinished {
+                        // Between holes (holed, gimme or picked up) the scorecard pops up; at the end, the summary too.
+                        if let r = play.round, play.modeChoice.isRound, r.holeDone, !play.rolling {
                             scorecard(r, k)
-                            if let s = play.summary { summaryCard(s, k) }
+                            if r.isFinished, let s = play.summary { summaryCard(s, k) }
                         }
                     }
                     Spacer()
@@ -163,12 +164,19 @@ struct TVHUD: View {
                     }
                 }
             }
-            let total = card.reduce(0) { $0 + $1.strokes }
-            let tp = r.toPar
-            Text("Total \(total) · \(tp == 0 ? "even" : (tp > 0 ? "+\(tp)" : "\(tp)"))")
+            Text(scoreLine(r))
                 .font(.system(size: 40 * k, weight: .heavy))
         }
         .modifier(SimPanel(k: k, accent: nil))
+    }
+
+    private func scoreLine(_ r: Round) -> String {
+        let card = r.scorecard
+        let total: Int = card.reduce(0) { $0 + $1.strokes }
+        let tp: Int = r.toPar
+        let toPar: String = tp == 0 ? "even" : (tp > 0 ? "+\(tp)" : "\(tp)")
+        let thru: String = r.isFinished ? "" : " thru \(card.count)"
+        return "Total \(total) · \(toPar)\(thru)"
     }
 
     /// End of round: strokes gained against the baseline and where the strokes went.
