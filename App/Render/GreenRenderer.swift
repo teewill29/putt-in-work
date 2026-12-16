@@ -18,4 +18,6 @@ protocol GreenRenderer: AnyObject {
     var zoneRadiusM: Double? { get set }
     /// Rolls the ball along the simulated path in real time, then calls `done`.
     func play(_ roll: RollResult, done: @escaping () -> Void)
+    /// The point on the green under `viewPoint` (in `view`'s coordinates), for click to aim.
+    func greenPoint(atViewPoint viewPoint: CGPoint) -> Vec2?
 }
