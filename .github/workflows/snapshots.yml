@@ -1,0 +1,31 @@
+name: Snapshots
+# Copies the green's screenshots from the latest Mac build on this branch into the "snapshots"
+# prerelease, where they can be fetched for remote look checks. Linux only, a few seconds.
+on:
+  push:
+    paths: [".github/workflows/snapshots.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Copy the latest snapshots into the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -e
+          name=$(gh api "repos/$GH_REPO/actions/artifacts?per_page=50" \
+            --jq '[.artifacts[] | select(.name | startswith("snapshots-build")) | select(.expired | not)][0].name')
+          echo "Artifact: $name"
+          run=$(gh api "repos/$GH_REPO/actions/artifacts?per_page=50" \
+            --jq "[.artifacts[] | select(.name == \"$name\")][0].workflow_run.id")
+          gh run download "$run" -n "$name" -D shots
+          ls -la shots
+          gh release view snapshots >/dev/null 2>&1 || \
+            gh release create snapshots --prerelease --title "Look checks" --notes "Screenshots of the green from CI builds."
+          gh release upload snapshots shots/* --clobber
