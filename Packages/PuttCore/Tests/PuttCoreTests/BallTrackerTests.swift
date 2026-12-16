@@ -38,13 +38,15 @@ final class BallTrackerTests: XCTestCase {
     struct Run { var report: ShotReport?; var readyAt: Double?; var events: [String] }
 
     func putt(speed: Double, dirDeg: Double, fps: Double, exposure: Double, seed: UInt64 = 1,
-              putter: Bool = true, ballAtStart: Bool = true) throws -> (Run, FixtureTruth) {
+              putter: Bool = true, ballAtStart: Bool = true, skidDecel: Double? = nil, rollDecel: Double = 0.6,
+              rollFraction: Double? = nil) throws -> (Run, FixtureTruth) {
         let cam = Self.camera()
         let mat = try Self.matCalibration(cam)
         let tracker = try XCTUnwrap(BallTracker(mat: mat, lens: Self.lens))
         if ProcessInfo.processInfo.environment["TRACKER_DEBUG"] != nil { tracker.debugLog = { print("DBG", $0) } }
         let impact = 1.2
-        let ball = BallMotion(directionRad: dirDeg * .pi / 180, launchSpeedMps: speed, decelMps2: 0.6, impactTimeSec: impact)
+        let ball = BallMotion(directionRad: dirDeg * .pi / 180, launchSpeedMps: speed, decelMps2: rollDecel, impactTimeSec: impact,
+                              skidDecelMps2: skidDecel, rollFraction: rollFraction)
         let duration = impact + 1.3
         var spec = FixtureSpec(name: "t", camera: cam, ball: ball,
                                putter: putter ? PutterMotion(impactSpeedMps: speed / 1.3, impactTimeSec: impact,
@@ -83,15 +85,21 @@ final class BallTrackerTests: XCTestCase {
     }
 
     func check(_ label: String, speed: Double, dirDeg: Double, fps: Double, exposure: Double,
-               putter: Bool = true, ballAtStart: Bool = true, file: StaticString = #filePath, line: UInt = #line) throws {
-        let (run, truth) = try putt(speed: speed, dirDeg: dirDeg, fps: fps, exposure: exposure, putter: putter, ballAtStart: ballAtStart)
+               putter: Bool = true, ballAtStart: Bool = true, skidDecel: Double? = nil, rollDecel: Double = 0.6,
+               rollFraction: Double? = nil, file: StaticString = #filePath, line: UInt = #line) throws {
+        let (run, truth) = try putt(speed: speed, dirDeg: dirDeg, fps: fps, exposure: exposure, putter: putter, ballAtStart: ballAtStart,
+                                    skidDecel: skidDecel, rollDecel: rollDecel, rollFraction: rollFraction)
         guard let r = run.report else { return XCTFail("\(label): no shot (\(run.events))", file: file, line: line) }
         guard let m = r.measurement else { return XCTFail("\(label): rejected: \(r.rejection ?? "")", file: file, line: line) }
-        let speedErr = (m.speedMps - truth.launchSpeedMps) / truth.launchSpeedMps * 100
+        // A ball launched with spin rolls at other than 5/7 of its launch speed: the tracker reports
+        // the spin-free launch speed that rolls the same, roll speed × 7/5.
+        let f = skidDecel == nil ? 1 : (rollFraction ?? 5.0 / 7.0) / ShotFit.rollFraction
+        let speedErr = (m.speedMps - truth.launchSpeedMps * f) / (truth.launchSpeedMps * f) * 100
         let dirErr = Units.degrees(fromRadians: m.directionRad) - dirDeg
         print(String(format: "tracker %@: speed %.3f m/s (%+.2f%%), direction %+.3f° (err %+.3f°), %d points over %.2f s, line rms %.2f mm, along %.2f mm%@",
                      label, m.speedMps, speedErr, Units.degrees(fromRadians: m.directionRad), dirErr, m.pointCount,
-                     m.spanSec, m.lineRmsM * 1000, m.alongRmsM * 1000, m.decelMps2.map { String(format: ", decel %.2f", $0) } ?? ""))
+                     m.spanSec, m.lineRmsM * 1000, m.alongRmsM * 1000, m.decelMps2.map { String(format: ", decel %.2f", $0) } ?? "")
+              + (m.skidSec.map { String(format: ", skid %.3f s at %.2f, roll %.3f, direct %.3f", $0, m.skidDecelMps2 ?? 0, m.rollSpeedMps ?? 0, m.extrapolatedSpeedMps ?? 0) } ?? ""))
         XCTAssertLessThan(abs(speedErr), 3, label, file: file, line: line)
         XCTAssertLessThan(abs(dirErr), 0.5, label, file: file, line: line)
         XCTAssertEqual(r.address.map { ($0.mat - (r.points.first?.mat ?? $0.mat)).length < 0.2 }, true, label, file: file, line: line)
@@ -182,6 +190,17 @@ final class BallTrackerTests: XCTestCase {
         try check("60 fps, 3.5 m/s, 1.5° left, 1/250 s", speed: 3.5, dirDeg: 1.5, fps: 60, exposure: 1.0 / 250)
     }
 
+    /// Real putts on the owner's mat skid at about 3 m/s² until they roll at 5/7 of the launch
+    /// speed, then roll at about 0.25 m/s² (shot bundles of Dec 16 2026, build 30).
+    func testSkidThenRoll() throws {
+        try check("skid, 60 fps, 1.0 m/s, 1/120 s", speed: 1.0, dirDeg: -2, fps: 60, exposure: 1.0 / 120, skidDecel: 3, rollDecel: 0.25)
+        try check("skid, 60 fps, 1.3 m/s, 1/120 s", speed: 1.3, dirDeg: 1, fps: 60, exposure: 1.0 / 120, skidDecel: 2.8, rollDecel: 0.25)
+        try check("skid, 60 fps, 2.9 m/s (hard), 1/120 s", speed: 2.9, dirDeg: 0.5, fps: 60, exposure: 1.0 / 120, skidDecel: 3.6, rollDecel: 0.25)
+        try check("skid, 30 fps, 1.3 m/s, 1/60 s", speed: 1.3, dirDeg: 0, fps: 30, exposure: 1.0 / 60, skidDecel: 3, rollDecel: 0.25)
+        try check("skid, topspin (rolls at 0.8), 60 fps, 1.0 m/s", speed: 1.0, dirDeg: 0, fps: 60, exposure: 1.0 / 120,
+                  skidDecel: 1.5, rollDecel: 0.25, rollFraction: 0.8)
+    }
+
     func testBallPlacedAfterStart() throws {
         try check("ball put down after the app started", speed: 1.5, dirDeg: 0.5, fps: 30, exposure: 1.0 / 120, ballAtStart: false)
     }
@@ -195,6 +214,47 @@ final class BallTrackerTests: XCTestCase {
         }
         guard case .failure(let e) = ShotFit.fit(points: pts, address: .zero) else { return XCTFail("accepted a wobbly track") }
         XCTAssertTrue(e.description.hasPrefix("Re-hit"))
+    }
+
+    func testShotFitSkidThenRoll() throws {
+        // Exact skid-then-roll points: the launch speed comes back, not a parabola's average.
+        let v0 = 1.3, a1 = 3.0, a2 = 0.25, t0 = 0.3, ts = v0 * (2.0 / 7.0) / a1
+        let pts = (3...50).map { k -> BallObservation in
+            let dt = Double(k) / 60
+            let s = dt <= ts ? v0 * dt - 0.5 * a1 * dt * dt
+                : v0 * ts - 0.5 * a1 * ts * ts + (5.0 / 7.0) * v0 * (dt - ts) - 0.5 * a2 * (dt - ts) * (dt - ts)
+            return BallObservation(timestampSec: t0 + dt, px: .zero, mat: Vec2(s, 0), areaPx: 1)
+        }
+        let m = try ShotFit.fit(points: pts, address: .zero).get()
+        XCTAssertEqual(m.speedMps, v0, accuracy: 0.01 * v0)
+        XCTAssertEqual(m.decelMps2 ?? 0, a2, accuracy: 0.02)
+        XCTAssertEqual(m.skidDecelMps2 ?? 0, a1, accuracy: 0.2)
+        XCTAssertEqual(m.skidSec ?? 0, ts, accuracy: 0.01)
+        XCTAssertLessThan(m.alongRmsM, 0.0003)
+    }
+
+    /// The owner's real putts from build 30: hard ones were rejected ("timing uneven") because
+    /// one parabola can't follow a skid. They must fit now, tightly.
+    func testRealPuttsFit() throws {
+        let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("fixtures/real-shots/2026-12-16")
+        let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        XCTAssertGreaterThanOrEqual(files.count, 5)
+        for f in files {
+            let b = try ShotBundle.decode(Data(contentsOf: f))
+            let label = f.lastPathComponent
+            guard case .success(let m) = b.refit() else {
+                XCTFail("\(label) rejected"); continue
+            }
+            print(String(format: "real %@: %.3f m/s (%.1f mph; direct %.3f), %+.2f°, along %.2f mm, roll %.2f, skid %.3f s at %.2f",
+                         label, m.speedMps, m.speedMps * 2.236936, m.extrapolatedSpeedMps ?? -1, Units.degrees(fromRadians: m.directionRad),
+                         m.alongRmsM * 1000, m.decelMps2 ?? -1, m.skidSec ?? -1, m.skidDecelMps2 ?? -1))
+            XCTAssertLessThan(m.alongRmsM, 0.0015, label)
+            XCTAssertLessThan(m.lineRmsM, 0.0025, label)
+            XCTAssertGreaterThan(m.skidSec ?? 0, 0.05, label)
+        }
     }
 
     func testShotFitExactRoll() throws {

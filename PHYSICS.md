@@ -22,7 +22,7 @@ a_r = v_s² / (2 · S)        S = stimp reading in meters (stimp ft × 0.3048)
 
 Stimp 10 gives `a_r` ≈ 0.549 m/s². On flat ground a putt launched at `v0` rolls `d = v0² / (2·a_r)`. A 20 ft putt on stimp 10 needs about 2.59 m/s.
 
-**Skid:** a real putt skids before it rolls. v1 uses this effective rolling model because both the stimp reading and the carpet calibration measure a ball that also skidded, so the effect is mostly built in. Leave a seam for an explicit skid phase (sliding friction until `v = ω·R_b`) as a later refinement, turned on only if validation shows a bias.
+**Skid:** a real putt skids before it rolls. v1 uses this effective rolling model because both the stimp reading and the carpet calibration measure a ball that also skidded, so the effect is mostly built in. Leave a seam for an explicit skid phase (sliding friction until `v = ω·R_b`) as a later refinement, turned on only if validation shows a bias. **Measured (Dec 16 2026, owner's mat):** the camera sees the skid clearly: about 3 m/s² for 0.12–0.25 s, rolling at about 5/7 of launch speed on firm putts, then ≈ 0.23 m/s². The tracker now reports the true launch speed (TRACKING.md §7). The effective rolling model still holds for distance because skid distance also scales with v² (it's about 7 % of the roll-out on this mat), and `MatSpeedFit` absorbs it.
 
 ## 2. Slopes
 

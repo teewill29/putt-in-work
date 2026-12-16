@@ -34,8 +34,13 @@ public final class BallTracker {
         /// The ball has launched once it's this fraction of its radius off the spot.
         public var launchFraction = 0.4
         public var maxTrackSeconds = 1.0
-        /// Frames in a row without the ball that end tracking.
+        /// Frames in a row without the ball that end tracking, and at least this long: a shadow
+        /// or the putter clipping the ball can hide it for a few frames at 60 fps.
         public var lostFrames = 3
+        public var lostSeconds = 0.1
+        /// Points further than this past the last reference mark aren't used in the fit: the
+        /// mat calibration is only measured between the marks.
+        public var fitBeyondMarksM = 0.15
         /// A ready ball missing this long was picked up.
         public var lostBallSeconds = 1.5
         /// Fastest putt followed, m/s.
@@ -83,7 +88,7 @@ public final class BallTracker {
     // Zone on the mat (meters): a band along the printed lines / reference marks.
     private let zoneX0: Double, zoneX1: Double, zoneY0: Double, zoneY1: Double
     /// The reference marks' extent: the ball must start beside them, behind the first mark.
-    private let markX0: Double, markY0: Double, markY1: Double
+    private let markX0: Double, markX1: Double, markY0: Double, markY1: Double
     /// Half-resolution cells (2×2 pixels) of the ROI that lie inside the zone.
     private let zoneCells: [Bool]
     private let zoneCellCount: Int
@@ -147,7 +152,7 @@ public final class BallTracker {
         guard w >= 64, h >= 64 else { return nil }
         roi = PixelBox(x: bx0, y: by0, width: w, height: h)
         zoneX0 = zx0; zoneX1 = zx0 + zxSpan; zoneY0 = zy0; zoneY1 = zy0 + zySpan
-        markX0 = x0; markY0 = y0; markY1 = y1
+        markX0 = x0; markX1 = x1; markY0 = y0; markY1 = y1
         // Which half-resolution cells are on the zone (mapped in 4×4 pixel blocks: cheap, and
         // the edge is only a margin). Rug, feet and furniture outside the band are never looked at.
         let dw = w / 2, dh = h / 2
@@ -276,7 +281,28 @@ public final class BallTracker {
         var mask = [Bool](repeating: false, count: w * h)
         let thr = matLevel + config.diffThreshold
         for i in 0..<(w * h) where bg[i] > thr { mask[i] = true }
-        for b in components(mask, w, h, step: 1) where isRound(b, moving: false) {
+        // A ball touching a printed line would join it into one long blob: thin the mask first
+        // (a pixel stays if the 3 pixels each way, across and along, are bright too). Lines are a
+        // few pixels wide and vanish; the ball shrinks by 3 pixels and stays round.
+        let k = 3
+        var thin = [Bool](repeating: false, count: w * h)
+        for y in k..<max(k, h - k) {
+            for x in k..<max(k, w - k) where mask[y * w + x] {
+                var ok = true
+                for d in 1...k where !(mask[y * w + x - d] && mask[y * w + x + d] && mask[(y - d) * w + x] && mask[(y + d) * w + x]) {
+                    ok = false
+                    break
+                }
+                thin[y * w + x] = ok
+            }
+        }
+        for var b in components(thin, w, h, step: 1) {
+            // Grow back what thinning took off, for the size checks.
+            let r0 = (b.area / .pi).squareRoot() + Double(k)
+            b.area = .pi * r0 * r0
+            b.sigmaMinor += Double(k) / 2
+            b.sigmaMajor += Double(k) / 2
+            guard isRound(b, moving: false) else { continue }
             let r = ballRadiusPx * 1.35
             let cx = b.center.x - Double(roi.x), cy = b.center.y - Double(roi.y)
             for y in max(0, Int(cy - r))...min(h - 1, Int(cy + r)) {
@@ -579,12 +605,14 @@ public final class BallTracker {
             let tail = track.suffix(4)
             return (tail.last!.px - tail.first!.px).length < 2
         }()
-        let done = lostCount >= config.lostFrames || t - trackStart > config.maxTrackSeconds || stopped || track.count >= 60
+        let lost = lostCount >= config.lostFrames && t - (track.last?.timestampSec ?? t) >= config.lostSeconds
+        let done = lost || t - trackStart > config.maxTrackSeconds || stopped || track.count >= 90
         guard done else { return nil }
         var pts = track
         if stopped { pts.removeLast(3) }
         var report = ShotReport(address: address, points: pts, measurement: nil, rejection: nil)
-        switch ShotFit.fit(points: pts, address: address?.mat) {
+        let inCalibrated = pts.filter { $0.mat.x <= markX1 + config.fitBeyondMarksM }
+        switch ShotFit.fit(points: inCalibrated.count >= ShotFit.minPoints ? inCalibrated : pts, address: address?.mat) {
         case .success(let m): report.measurement = m
         case .failure(let e): report.rejection = e.description
         }

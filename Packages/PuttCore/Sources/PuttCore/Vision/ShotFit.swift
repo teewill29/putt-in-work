@@ -25,7 +25,7 @@ public struct ShotMeasurement: Codable, Equatable, Sendable {
     /// Start direction relative to the mat line (+x), radians. Positive = left.
     public var directionRad: Double
     public var impactTimeSec: Double
-    /// Fitted deceleration, when there were enough points to fit one.
+    /// Fitted rolling deceleration (after any skid), when there were enough points to fit one.
     public var decelMps2: Double?
     public var pointCount: Int
     /// Time covered by the points used.
@@ -34,6 +34,33 @@ public struct ShotMeasurement: Codable, Equatable, Sendable {
     public var lineRmsM: Double
     /// Scatter along the line after the speed fit, meters.
     public var alongRmsM: Double
+    /// Deceleration while the ball skidded off the face (when a skid was seen), m/s².
+    public var skidDecelMps2: Double?
+    /// How long the ball skidded after impact before it rolled, seconds (0 = none seen).
+    public var skidSec: Double?
+    /// Speed when the skid ended and the ball began to roll. When a skid was seen, `speedMps`
+    /// is this × 7/5: the launch speed of a ball without spin that rolls the same way.
+    public var rollSpeedMps: Double?
+    /// Launch speed from extrapolating the fit straight back to the address (a check; noisy when
+    /// the skid was short).
+    public var extrapolatedSpeedMps: Double?
+
+    public init(speedMps: Double, directionRad: Double, impactTimeSec: Double, decelMps2: Double?, pointCount: Int,
+                spanSec: Double, lineRmsM: Double, alongRmsM: Double, skidDecelMps2: Double? = nil, skidSec: Double? = nil,
+                rollSpeedMps: Double? = nil, extrapolatedSpeedMps: Double? = nil) {
+        self.speedMps = speedMps
+        self.directionRad = directionRad
+        self.impactTimeSec = impactTimeSec
+        self.decelMps2 = decelMps2
+        self.pointCount = pointCount
+        self.spanSec = spanSec
+        self.lineRmsM = lineRmsM
+        self.alongRmsM = alongRmsM
+        self.skidDecelMps2 = skidDecelMps2
+        self.skidSec = skidSec
+        self.rollSpeedMps = rollSpeedMps
+        self.extrapolatedSpeedMps = extrapolatedSpeedMps
+    }
 }
 
 /// Everything about one detected putt: the raw points, the fit, or why it was rejected.
@@ -54,6 +81,10 @@ public enum ShotFit {
     public static let minSpanSec = 0.05
     public static let maxLineRmsM = 0.003
     public static let maxAlongRmsM = 0.004
+    /// Points closer than this to the address (along the roll) aren't used: the putter is there.
+    public static let nearAddressSkipM = 2 * Ball.radiusM
+    /// Rolling speed ÷ launch speed for a ball launched without spin (solid sphere: 5/7).
+    public static let rollFraction = 5.0 / 7.0
 
     public static func fit(points raw: [BallObservation], address: Vec2?) -> Result<ShotMeasurement, PuttError> {
         let pts = raw.sorted { $0.timestampSec < $1.timestampSec }
@@ -87,62 +118,100 @@ public enum ShotFit {
         var u = line.1
         if (use.last!.mat - use.first!.mat).dot(u) < 0 { u = -u }
         let n = Vec2(-u.y, u.x)
-        let span = use.last!.timestampSec - use.first!.timestampSec
-        guard span >= minSpanSec else { return .failure(PuttError("Re-hit: the ball was in view too briefly.")) }
+        // Points dimmed for a frame or two (a shadow, the putter clipping the ball) give a short
+        // blob whose centroid is off: drop those well below their neighbours' size.
+        var keep = [Bool](repeating: true, count: use.count)
+        for i in use.indices {
+            let nb = use[max(0, i - 3)...min(use.count - 1, i + 3)].map(\.areaPx).sorted()
+            if use[i].areaPx < 0.6 * nb[nb.count / 2] { keep[i] = false }
+        }
+        if keep.filter({ $0 }).count >= minPoints { use = zip(use, keep).filter { $0.1 }.map(\.0) }
 
         // 2. Distance along the line from the address (or the first point) against time.
         let origin = address.map { line.0 + u * ($0 - line.0).dot(u) } ?? (line.0 + u * (use.first!.mat - line.0).dot(u))
-        let t0 = use.first!.timestampSec
-        let ts = use.map { $0.timestampSec - t0 }
-        let ss = use.map { ($0.mat - origin).dot(u) }
+        // Within a ball's width of the address the putter is still touching or covering the back
+        // of the ball, which pulls the centroid: those points look like a skid that isn't there.
+        if address != nil {
+            let clear = use.filter { ($0.mat - origin).dot(u) >= nearAddressSkipM }
+            if clear.count >= AlongFit.minPoints || clear.count >= minPoints && clear.count == use.count - 1 { use = clear }
+        }
+        var t0 = use.first!.timestampSec
+        var ts = use.map { $0.timestampSec - t0 }
+        var ss = use.map { ($0.mat - origin).dot(u) }
+        var roll = AlongFit.best(ts, ss)
+        // One pass of outlier removal along the line.
+        if let r = roll {
+            let res = zip(ts, ss).map { abs($1 - r.position($0)) }
+            let mad = res.sorted()[res.count / 2] * 1.4826
+            let ok = res.map { $0 <= max(3 * mad, 0.0015) }
+            if ok.contains(false), ok.filter({ $0 }).count >= minPoints {
+                use = zip(use, ok).filter { $0.1 }.map(\.0)
+                t0 = use.first!.timestampSec
+                ts = use.map { $0.timestampSec - t0 }
+                ss = use.map { ($0.mat - origin).dot(u) }
+                roll = AlongFit.best(ts, ss)
+            }
+        }
+        let span = use.last!.timestampSec - use.first!.timestampSec
+        guard span >= minSpanSec else { return .failure(PuttError("Re-hit: the ball was in view too briefly.")) }
         let lineRms = (use.map { let e = ($0.mat - line.0).dot(n); return e * e }.reduce(0, +) / Double(use.count)).squareRoot()
 
-        func polyfit(_ degree: Int) -> [Double]? {
-            // Least squares for s = c0 + c1 t (+ c2 t²) via normal equations.
-            let k = degree + 1
-            var a = [Double](repeating: 0, count: k * k), b = [Double](repeating: 0, count: k)
-            for (t, s) in zip(ts, ss) {
-                var pw = [Double](repeating: 1, count: k)
-                for i in 1..<k { pw[i] = pw[i - 1] * t }
-                for i in 0..<k {
-                    b[i] += pw[i] * s
-                    for j in 0..<k { a[i * k + j] += pw[i] * pw[j] }
-                }
-            }
-            return solve(a, b, k)
-        }
-        var coeffs: [Double]
-        var decel: Double? = nil
-        if use.count >= 8, span >= 0.25, let q = polyfit(2), -2 * q[2] >= 0.05, -2 * q[2] <= 3 {
-            coeffs = q
-            decel = -2 * q[2]
+        var fit: AlongFit
+        if let r = roll {
+            fit = r
         } else {
-            guard let l = polyfit(1) else { return .failure(PuttError("Re-hit: couldn't fit the speed.")) }
-            coeffs = l
+            guard let l = AlongFit.linear(ts, ss) else { return .failure(PuttError("Re-hit: couldn't fit the speed.")) }
+            fit = l
         }
-        let alongRms = (zip(ts, ss).map { t, s -> Double in
-            let fitS = coeffs[0] + coeffs[1] * t + (coeffs.count > 2 ? coeffs[2] * t * t : 0)
-            return (s - fitS) * (s - fitS)
-        }.reduce(0, +) / Double(ts.count)).squareRoot()
+        let alongRms = (zip(ts, ss).map { t, s -> Double in let e = s - fit.position(t); return e * e }
+            .reduce(0, +) / Double(ts.count)).squareRoot()
 
-        // 3. Speed at impact: when the fitted roll was at the address.
+        // 3. Speed at impact: when the fitted roll was at the address. Before the first point the
+        //    ball was still skidding, so extrapolate back with the first phase's deceleration.
         var tImpact = 0.0
         var speed: Double
-        if let d = decel {
-            let c2 = coeffs[2], c1 = coeffs[1], c0 = coeffs[0]
-            if address != nil {
-                let disc = c1 * c1 - 4 * c2 * c0
-                tImpact = disc >= 0 ? (-c1 + disc.squareRoot()) / (2 * c2) : -c0 / c1
-                // Two roots: the one just before the first point.
-                if !(tImpact.isFinite) || tImpact > 0.05 || tImpact < -0.5 { tImpact = -c0 / c1 }
-            }
-            speed = c1 + 2 * c2 * tImpact
-            _ = d
-        } else {
-            if address != nil { tImpact = -coeffs[0] / coeffs[1] }
+        if fit.isLinear {
+            if address != nil { tImpact = -fit.s0 / fit.v0 }
             let tMean = ts.reduce(0, +) / Double(ts.count)
-            speed = coeffs[1] + nominalDecelMps2 * max(0, tMean - tImpact)
+            speed = fit.v0 + nominalDecelMps2 * max(0, tMean - tImpact)
+        } else {
+            let a = fit.a1
+            if address != nil {
+                if a > 1e-6 {
+                    let disc = fit.v0 * fit.v0 + 2 * a * fit.s0
+                    tImpact = disc >= 0 ? (fit.v0 - disc.squareRoot()) / a : -fit.s0 / fit.v0
+                } else {
+                    tImpact = -fit.s0 / fit.v0
+                }
+                if !tImpact.isFinite || tImpact > 0.05 || tImpact < -0.5 { tImpact = -fit.s0 / fit.v0 }
+            }
+            speed = fit.v0 - a * tImpact
         }
+        let extrapolated = speed
+        var skidDecel: Double? = nil, skidSec: Double? = nil, rollSpeed: Double? = nil
+        if !fit.isLinear, fit.skidSec > 0, fit.a1 > fit.a2 {
+            // A skid was seen. The first frames after impact are covered by the putter, so the
+            // skid itself is only seen over a few points and extrapolating it back to impact is
+            // noisy (±5–10 % on slow putts). The roll is pinned by dozens of points, and it's the
+            // roll that decides where the ball stops. Shown speed = the launch speed of a ball
+            // without spin that rolls like this one: roll speed × 7/5.
+            let vRoll = fit.v0 - fit.a1 * fit.skidSec
+            rollSpeed = vRoll
+            speed = vRoll / rollFraction
+            let sRoll = fit.position(fit.skidSec)
+            let skid = 2 * sRoll / (speed + vRoll)
+            if address != nil, skid.isFinite, skid > 0 {
+                tImpact = fit.skidSec - skid
+                skidDecel = (speed - vRoll) / skid
+                skidSec = skid
+            } else {
+                skidSec = max(0, fit.skidSec - tImpact)
+                skidDecel = fit.a1
+            }
+        } else if !fit.isLinear {
+            skidSec = 0
+        }
+        let decel: Double? = fit.isLinear ? nil : fit.a2
         guard speed > 0.05 else {
             return .failure(PuttError("Re-hit: the ball didn't move toward the target."))
         }
@@ -157,7 +226,81 @@ public enum ShotFit {
         }
         return .success(ShotMeasurement(speedMps: speed, directionRad: atan2(u.y, u.x), impactTimeSec: t0 + tImpact,
                                         decelMps2: decel, pointCount: use.count, spanSec: span,
-                                        lineRmsM: lineRms, alongRmsM: alongRms))
+                                        lineRmsM: lineRms, alongRmsM: alongRms,
+                                        skidDecelMps2: skidDecel, skidSec: skidSec, rollSpeedMps: rollSpeed,
+                                        extrapolatedSpeedMps: extrapolated))
+    }
+
+    /// Distance along the line against time: a skid at `a1` until `skidSec`, then a roll at `a2`
+    /// (a plain constant deceleration when `skidSec` is 0, or constant speed when linear).
+    /// Real putts on the owner's mat (Dec 2026) skid at about 3 m/s² for 0.1–0.2 s and then roll
+    /// at about 0.25 m/s², reaching close to 5/7 of the launch speed: the ball sliding until it
+    /// spins up, as theory says. A single parabola through that misreads the launch speed by up
+    /// to 25 %.
+    struct AlongFit {
+        var s0: Double, v0: Double, a1: Double, a2: Double, skidSec: Double
+        var isLinear = false
+
+        func position(_ t: Double) -> Double {
+            let tc = skidSec
+            let g1 = t < tc ? t * t / 2 : tc * tc / 2 + tc * (t - tc)
+            let g2 = t > tc ? (t - tc) * (t - tc) / 2 : 0
+            return s0 + v0 * t - a1 * g1 - a2 * g2
+        }
+
+        static let minPoints = 8
+        static let minSpanSec = 0.15
+        static let maxDecelMps2 = 12.0
+        /// Each phase needs this many points to be believed.
+        static let minPhasePoints = 5
+
+        static func linear(_ ts: [Double], _ ss: [Double]) -> AlongFit? {
+            guard let c = lsq(ts, ss, columns: { [1, $0] }) else { return nil }
+            return AlongFit(s0: c[0], v0: c[1], a1: 0, a2: 0, skidSec: 0, isLinear: true)
+        }
+
+        /// The better of one constant deceleration and skid-then-roll (with the skid's end
+        /// searched every 2.5 ms), chosen by BIC so noise doesn't buy a skid.
+        static func best(_ ts: [Double], _ ss: [Double]) -> AlongFit? {
+            let n = ts.count
+            guard n >= minPoints, let last = ts.last, last >= minSpanSec else { return nil }
+            func sse(_ f: AlongFit) -> Double { zip(ts, ss).reduce(0) { let e = $1.1 - f.position($1.0); return $0 + e * e } }
+            func bic(_ e: Double, _ k: Int) -> Double { Double(n) * log(max(e, 1e-14) / Double(n)) + Double(k) * log(Double(n)) }
+            var best: (AlongFit, Double)?
+            if let c = lsq(ts, ss, columns: { [1, $0, -$0 * $0 / 2] }), c[2] >= 0.05, c[2] <= maxDecelMps2 {
+                let f = AlongFit(s0: c[0], v0: c[1], a1: c[2], a2: c[2], skidSec: 0)
+                best = (f, bic(sse(f), 3))
+            }
+            var tc = 0.0025
+            while tc < last {
+                let before = ts.filter { $0 < tc }.count
+                if before >= minPhasePoints && n - before >= minPhasePoints,
+                   let c = lsq(ts, ss, columns: { t in
+                       [1, t, -(t < tc ? t * t / 2 : tc * tc / 2 + tc * (t - tc)), -(t > tc ? (t - tc) * (t - tc) / 2 : 0)]
+                   }),
+                   c[3] >= 0.05, c[2] >= c[3], c[2] <= maxDecelMps2 {
+                    let f = AlongFit(s0: c[0], v0: c[1], a1: c[2], a2: c[3], skidSec: tc)
+                    let b = bic(sse(f), 5)
+                    if best == nil || b < best!.1 { best = (f, b) }
+                }
+                tc += 0.0025
+            }
+            return best?.0
+        }
+
+        /// Least squares with the given design-matrix row per time.
+        static func lsq(_ ts: [Double], _ ss: [Double], columns: (Double) -> [Double]) -> [Double]? {
+            guard let k = ts.first.map({ columns($0).count }), ts.count >= k else { return nil }
+            var a = [Double](repeating: 0, count: k * k), b = [Double](repeating: 0, count: k)
+            for (t, s) in zip(ts, ss) {
+                let r = columns(t)
+                for i in 0..<k {
+                    b[i] += r[i] * s
+                    for j in 0..<k { a[i * k + j] += r[i] * r[j] }
+                }
+            }
+            return ShotFit.solve(a, b, k)
+        }
     }
 
     /// Small dense solve (Gaussian elimination with partial pivoting).

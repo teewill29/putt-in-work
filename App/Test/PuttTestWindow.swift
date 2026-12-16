@@ -329,7 +329,7 @@ final class PuttTestController {
         switch Int(e.keyCode) {
         case 53:  // Esc
             close()
-        case 15:  // R
+        case 15, 11:  // R, B (clicker): check for the ball
             session.relearn()
         case 126:  // Up arrow
             session.changeStimp(by: 1)
@@ -370,6 +370,10 @@ struct PuttTestView: View {
                     .font(.system(size: 40, weight: .heavy))
                     .foregroundColor(session.statusColor)
                 Spacer()
+                Button("Check for ball (B)") { session.relearn() }
+                    .font(.system(size: 20, weight: .semibold))
+                    .controlSize(.large)
+                    .help("Looks at the mat again from scratch. Use it when the ball is down but the app doesn't see it. Keep feet and putter off the band for a second.")
                 Button("Open shots folder") { session.openShotsFolder() }
             }
             if let p = session.problem {
@@ -382,7 +386,7 @@ struct PuttTestView: View {
                     .frame(width: 430)
             }
             Text(session.timingLine).font(.system(.callout, design: .monospaced))
-            Text("Esc = close · R = relearn the empty mat · ↑/↓ = green speed for the roll-out · Return saves a tape reading · \(session.cameraLine)")
+            Text("Esc = close · B or R = check for ball (relearns the mat; keep the putter off it) · ↑/↓ = green speed for the roll-out · Return saves a tape reading · \(session.cameraLine)")
                 .font(.callout)
                 .foregroundColor(.secondary)
         }
@@ -403,7 +407,8 @@ struct PuttTestView: View {
                         Text(restCompare(r, m.speedMps)).font(.system(size: 22)).foregroundColor(.green)
                     }
                     Text(String(format: "%d points over %.2f s · scatter %.1f mm across, %.1f mm along",
-                                m.pointCount, m.spanSec, m.lineRmsM * 1000, m.alongRmsM * 1000))
+                                m.pointCount, m.spanSec, m.lineRmsM * 1000, m.alongRmsM * 1000)
+                         + (m.skidSec.flatMap { $0 > 0 ? String(format: " · skid %.2f s", $0) : nil } ?? ""))
                         .font(.callout).foregroundColor(.secondary)
                 } else {
                     Text(last.report.rejection ?? "Re-hit")

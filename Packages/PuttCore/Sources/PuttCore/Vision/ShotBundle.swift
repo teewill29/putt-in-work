@@ -43,7 +43,10 @@ public struct ShotBundle: Codable, Equatable, Sendable {
 
     /// Fits the saved points again (with today's code).
     public func refit() -> Result<ShotMeasurement, PuttError> {
-        ShotFit.fit(points: report.points, address: report.address?.mat)
+        // As the tracker does: only points within the calibrated stretch of mat.
+        let lastMark = mat.crossesM.map(\.x).max() ?? .infinity
+        let pts = report.points.filter { $0.mat.x <= lastMark + BallTracker.Config().fitBeyondMarksM }
+        return ShotFit.fit(points: pts.count >= ShotFit.minPoints ? pts : report.points, address: report.address?.mat)
     }
 
     public func jsonData() throws -> Data {
