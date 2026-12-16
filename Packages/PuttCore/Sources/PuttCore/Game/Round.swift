@@ -41,8 +41,9 @@ public struct Course: Equatable, Sendable, Codable {
             for _ in 0..<10 {
                 let cup = Int(rng.next() % UInt64(g.cups.count))
                 if let s = GreenGenerator.startSpot(on: g, cup: g.cups[cup], bandM: bandM, rng: &rng) {
+                    // Keep the green just built, so playing the hole doesn't build it again.
                     holes.append(CourseHole(greenSeed: gs, cupIndex: cup, start: s,
-                                            par: par(forFirstPuttM: (s - g.cups[cup]).length)))
+                                            par: par(forFirstPuttM: (s - g.cups[cup]).length), green: g))
                     break
                 }
             }
