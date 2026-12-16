@@ -482,6 +482,13 @@ public final class BallTracker {
 
     private func matOf(_ b: Blob) -> Vec2? { mat.matPoint(fromPixel: b.center, lens: lens, heightM: Ball.radiusM) }
 
+    /// Not a putt: nothing it saw ever got a ball's width past the address. A real putt always
+    /// rolls further than that before the tracker lets go; a putter (or its stripe) merging with
+    /// the ball while lining up moves the blob's center a centimeter or two and then sits still.
+    public static func isNudge(points: [BallObservation], address: BallObservation) -> Bool {
+        (points.map { $0.mat.x - address.mat.x }.max() ?? 0) < 2 * Ball.radiusM
+    }
+
     /// Where a ball may sit at address: between (or just beside) the lines, behind the first mark.
     private func isStartSpot(_ m: Vec2) -> Bool {
         m.y >= markY0 - 0.03 && m.y <= markY1 + 0.03 && m.x <= markX0 + 0.05 && m.x >= zoneX0
@@ -656,8 +663,9 @@ public final class BallTracker {
         // (the putter tapping the ball while lining up, or its stripe beside the ball). Owner's
         // build 31 shots 5 and 6 were these and showed "re-hit". Start over quietly: the ball is
         // found again where it now sits.
-        if let a = address, pts.count < ShotFit.minPoints,
-           (pts.map { $0.mat.x - a.mat.x }.max() ?? 0) < 2 * Ball.radiusM {
+        // Build 52 (owner's shots 1–2 of Dec 16): the same thing seen for 4–5 frames got through
+        // when this also needed fewer than 4 points, so any frame count counts now.
+        if let a = address, Self.isNudge(points: pts, address: a) {
             state = .searching
             address = nil
             track = []

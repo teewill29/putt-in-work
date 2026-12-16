@@ -252,6 +252,33 @@ final class BallTrackerTests: XCTestCase {
         XCTAssertEqual(m.rollOutSpeedMps, (vR * vR + 2 * a2 * sc).squareRoot(), accuracy: 0.01 * vR)
     }
 
+    /// Build 52: two "putts" with the ball untouched (the putter merging with it while lining up
+    /// moved the blob 2 cm, 4–5 frames). They must read as nudges; every real putt the owner has
+    /// sent must not, and neither may the earlier nudges (build 31 shots 5 and 6) be missed.
+    func testFalsePuttsAreNudges() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("fixtures/real-shots")
+        let nudges: Set<String> = ["2026-12-16-build52-false-putts/shot-001.json", "2026-12-16-build52-false-putts/shot-002.json",
+                                   "2026-12-16-build31/shot-005.json", "2026-12-16-build31/shot-006.json"]
+        // Real putts lost after 2 frames (build 31 shots 2, 3): too few points to tell, skipped.
+        let skip: Set<String> = ["2026-12-16-build31/shot-002.json", "2026-12-16-build31/shot-003.json"]
+        var checked = 0
+        for dir in try FileManager.default.contentsOfDirectory(atPath: root.path).sorted() {
+            let d = root.appendingPathComponent(dir)
+            guard let files = try? FileManager.default.contentsOfDirectory(atPath: d.path) else { continue }
+            for f in files.sorted() where f.hasSuffix(".json") {
+                let key = dir + "/" + f
+                if skip.contains(key) { continue }
+                let b = try ShotBundle.decode(Data(contentsOf: d.appendingPathComponent(f)))
+                guard let a = b.report.address else { continue }
+                XCTAssertEqual(BallTracker.isNudge(points: b.report.points, address: a), nudges.contains(key), key)
+                checked += 1
+            }
+        }
+        XCTAssertGreaterThanOrEqual(checked, 30)
+    }
+
     /// Build 31 on the owner's mat, with tape readings of where each putt stopped. Before the fix
     /// putts whose skid was seen reported launch speed and the rest (slow or noisy ones) roll
     /// speed, so the mat fit mixed two scales (±30 %). On the roll-out speed both groups must
