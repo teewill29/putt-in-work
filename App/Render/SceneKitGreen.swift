@@ -321,7 +321,7 @@ final class SceneKitGreen: GreenRenderer {
         guard CGLChoosePixelFormat(attrs, &pf, &count) == kCGLNoError, let pf else { return (nil, "no metal, no gl pixel format") }
         var ctx: CGLContextObj?
         guard CGLCreateContext(pf, nil, &ctx) == kCGLNoError, let ctx else { return (nil, "no metal, no gl context") }
-        let r = SCNRenderer(context: UnsafeMutableRawPointer(ctx), options: nil)
+        let r = SCNRenderer(context: ctx, options: nil)
         r.scene = scene
         r.pointOfView = camera
         return (r.snapshot(atTime: 0, with: size, antialiasingMode: .multisampling4X), "software opengl")
