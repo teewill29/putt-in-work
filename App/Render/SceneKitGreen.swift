@@ -612,7 +612,7 @@ final class SceneKitGreen: GreenRenderer {
         var gy = lo.y.rounded(.down)
         while gy <= hi.y { let yy = gy; trace({ Vec2($0, yy) }, from: lo.x, to: hi.x); gy += 1 }
         let lineColor = NSColor(calibratedRed: 0.95, green: 0.22, blue: 0.18, alpha: 0.9)
-        for l in lines { root.addChildNode(ribbon(l, width: 0.014, color: lineColor, lift: 0.01)) }
+        for l in lines { root.addChildNode(ribbon(l, width: 0.02, color: lineColor, lift: 0.01)) }
 
         // Dots: 1 m pieces of each line, bucketed by the slope along them (speed bands).
         let edges: [Double] = [0.002, 0.005, 0.01, 0.015, 0.02, 0.03, 0.045, 1.0]
@@ -634,7 +634,9 @@ final class SceneKitGreen: GreenRenderer {
                 pieces[bucket].append(pts)
             }
         }
-        let periodM = 0.3, width = 0.06
+        // Dots sit inside the line (owner, after build 52: "dots that fit inside the line", not
+        // circles wider than it): a hair narrower than the 2 cm line, 12 cm apart.
+        let periodM = 0.12, width = 0.018
         var flows: [(SCNMaterial, Double)] = []
         for (bkt, list) in pieces.enumerated() where !list.isEmpty {
             var verts: [SCNVector3] = [], uvs: [CGPoint] = [], idx: [Int32] = []

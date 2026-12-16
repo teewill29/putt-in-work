@@ -224,13 +224,12 @@ enum Textures {
         return NSImage(cgImage: cgImage(w, h, px), size: NSSize(width: w, height: h))
     }
 
-    /// One period of the slope grid's dots: a white dot with a dark rim, the rest clear.
+    /// One period of the slope grid's dots: a small white dot filling the strip's width (it rides
+    /// inside the red line), the rest clear. 1 px ≈ 1 mm: 18 mm strip, 120 mm period.
     static func dot(color: NSColor) -> NSImage {
-        image(80, 16) { c in
-            c.setFillColor(NSColor(white: 0, alpha: 0.4).cgColor)
-            c.fillEllipse(in: CGRect(x: 1, y: 1, width: 14, height: 14))
+        image(120, 18) { c in
             c.setFillColor(color.cgColor)
-            c.fillEllipse(in: CGRect(x: 2.5, y: 2.5, width: 11, height: 11))
+            c.fillEllipse(in: CGRect(x: 2, y: 2, width: 14, height: 14))
         }
     }
 
