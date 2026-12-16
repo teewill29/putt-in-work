@@ -125,7 +125,7 @@ final class PuttTestSession: ObservableObject {
     }
 
     private func setStimp(_ v: Double) {
-        stimpFt = min(16, max(4, v))
+        stimpFt = min(30, max(4, v))
         UserDefaults.standard.set(stimpFt, forKey: "mat.stimpFt")
     }
 
@@ -170,7 +170,7 @@ final class PuttTestSession: ObservableObject {
     private func refitSpeed() {
         let samples = shots.compactMap { row -> MeasuredRoll? in
             guard let m = row.report.measurement, let r = row.measuredRestM else { return nil }
-            return MeasuredRoll(speedMps: m.speedMps, restDistanceM: r)
+            return MeasuredRoll(speedMps: m.rollOutSpeedMps, restDistanceM: r)
         }
         speedFit = MatSpeedFit.fit(samples)
     }
@@ -402,9 +402,9 @@ struct PuttTestView: View {
                         .font(.system(size: 72, weight: .heavy, design: .rounded))
                     Text(PuttTestSession.directionText(m.directionRad))
                         .font(.system(size: 48, weight: .bold, design: .rounded))
-                    Text(session.rollText(m.speedMps)).font(.system(size: 22))
+                    Text(session.rollText(m.rollOutSpeedMps)).font(.system(size: 22))
                     if let r = last.measuredRestM {
-                        Text(restCompare(r, m.speedMps)).font(.system(size: 22)).foregroundColor(.green)
+                        Text(restCompare(r, m.rollOutSpeedMps)).font(.system(size: 22)).foregroundColor(.green)
                     }
                     Text(String(format: "%d points over %.2f s · scatter %.1f mm across, %.1f mm along",
                                 m.pointCount, m.spanSec, m.lineRmsM * 1000, m.alongRmsM * 1000)
@@ -475,7 +475,7 @@ struct PuttTestView: View {
         var s = "\(n) " + PuttTestSession.speedText(m.speedMps).padding(toLength: 9, withPad: " ", startingAt: 0)
             + PuttTestSession.directionText(m.directionRad) + "  (\(m.pointCount) pts)"
         if let r = row.measuredRestM {
-            let diffIn = Units.inches(fromMeters: r - session.predictedRestM(m.speedMps))
+            let diffIn = Units.inches(fromMeters: r - session.predictedRestM(m.rollOutSpeedMps))
             s += "  stopped " + MeasuredLength.feetInchesText(meters: r) + String(format: " (%+.1f in vs model)", diffIn)
         }
         return s

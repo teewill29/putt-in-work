@@ -93,11 +93,14 @@ final class BallTrackerTests: XCTestCase {
         guard let m = r.measurement else { return XCTFail("\(label): rejected: \(r.rejection ?? "")", file: file, line: line) }
         // A ball launched with spin rolls at other than 5/7 of its launch speed: the tracker reports
         // the spin-free launch speed that rolls the same, roll speed × 7/5.
+        // A clip without a skid (ball launched rolling) checks the roll: the tracker assumes every
+        // real putt skids, so its launch speed reads 7/5-ish of that, by design.
         let f = skidDecel == nil ? 1 : (rollFraction ?? 5.0 / 7.0) / ShotFit.rollFraction
-        let speedErr = (m.speedMps - truth.launchSpeedMps * f) / (truth.launchSpeedMps * f) * 100
+        let measured = skidDecel == nil ? m.rollOutSpeedMps : m.speedMps
+        let speedErr = (measured - truth.launchSpeedMps * f) / (truth.launchSpeedMps * f) * 100
         let dirErr = Units.degrees(fromRadians: m.directionRad) - dirDeg
         print(String(format: "tracker %@: speed %.3f m/s (%+.2f%%), direction %+.3f° (err %+.3f°), %d points over %.2f s, line rms %.2f mm, along %.2f mm%@",
-                     label, m.speedMps, speedErr, Units.degrees(fromRadians: m.directionRad), dirErr, m.pointCount,
+                     label, measured, speedErr, Units.degrees(fromRadians: m.directionRad), dirErr, m.pointCount,
                      m.spanSec, m.lineRmsM * 1000, m.alongRmsM * 1000, m.decelMps2.map { String(format: ", decel %.2f", $0) } ?? "")
               + (m.skidSec.map { String(format: ", skid %.3f s at %.2f, roll %.3f, direct %.3f", $0, m.skidDecelMps2 ?? 0, m.rollSpeedMps ?? 0, m.extrapolatedSpeedMps ?? 0) } ?? ""))
         XCTAssertLessThan(abs(speedErr), 3, label, file: file, line: line)
@@ -162,7 +165,7 @@ final class BallTrackerTests: XCTestCase {
             let label = String(format: "striped putter %.1f m/s %.1f°", speed, dir)
             guard let r = run.report else { XCTFail("\(label): no shot (\(run.events))"); continue }
             guard let m = r.measurement else { XCTFail("\(label): rejected: \(r.rejection ?? "") (\(run.events))"); continue }
-            let speedErr = (m.speedMps - truth.launchSpeedMps) / truth.launchSpeedMps * 100
+            let speedErr = (m.rollOutSpeedMps - truth.launchSpeedMps) / truth.launchSpeedMps * 100
             let dirErr = Units.degrees(fromRadians: m.directionRad) - dir
             print(String(format: "tracker %@: speed %+.2f%%, direction err %+.3f°, %d points, events %@",
                          label, speedErr, dirErr, m.pointCount, run.events.joined(separator: ",")))
@@ -231,6 +234,44 @@ final class BallTrackerTests: XCTestCase {
         XCTAssertEqual(m.skidDecelMps2 ?? 0, a1, accuracy: 0.2)
         XCTAssertEqual(m.skidSec ?? 0, ts, accuracy: 0.01)
         XCTAssertLessThan(m.alongRmsM, 0.0003)
+        // The roll traced back to the address: v_R² + 2·a_roll·(skid distance).
+        let vR = 5.0 / 7.0 * v0, sc = v0 * ts - 0.5 * a1 * ts * ts
+        XCTAssertEqual(m.rollOutSpeedMps, (vR * vR + 2 * a2 * sc).squareRoot(), accuracy: 0.01 * vR)
+    }
+
+    /// Build 31 on the owner's mat, with tape readings of where each putt stopped. Before the fix
+    /// putts whose skid was seen reported launch speed and the rest (slow or noisy ones) roll
+    /// speed, so the mat fit mixed two scales (±30 %). On the roll-out speed both groups must
+    /// agree and the tape must be predicted within 10 % RMS.
+    func testRealPuttsTapeBuild31() throws {
+        let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("fixtures/real-shots/2026-12-16-build31")
+        let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        var samples: [MeasuredRoll] = [], seen: [Double] = [], unseen: [Double] = []
+        for f in files {
+            let b = try ShotBundle.decode(Data(contentsOf: f))
+            guard b.report.points.count >= ShotFit.minPoints else { continue }   // nudges / lost
+            let label = f.lastPathComponent
+            guard case .success(let m) = b.refit() else { XCTFail("\(label) rejected"); continue }
+            let ratio = m.speedMps / m.rollOutSpeedMps
+            print(String(format: "build31 %@: launch %.3f m/s, roll-out %.3f, ratio %.3f, skid %.3f s, roll decel %.3f, tape %@",
+                         label, m.speedMps, m.rollOutSpeedMps, ratio, m.skidSec ?? -1, m.decelMps2 ?? -1,
+                         b.measuredRestDistanceM.map { String(format: "%.3f m", $0) } ?? "-"))
+            XCTAssertEqual(ratio, 1.32, accuracy: 0.06, label)
+            guard let rest = b.measuredRestDistanceM else { continue }
+            samples.append(MeasuredRoll(speedMps: m.rollOutSpeedMps, restDistanceM: rest))
+            let a = m.rollOutSpeedMps * m.rollOutSpeedMps / (2 * rest)
+            if (m.skidSec ?? 0) > 0 { seen.append(a) } else { unseen.append(a) }
+        }
+        XCTAssertGreaterThanOrEqual(samples.count, 8)
+        let fit = try XCTUnwrap(MatSpeedFit.fit(samples))
+        let mean = { (x: [Double]) in x.reduce(0, +) / Double(max(x.count, 1)) }
+        print(String(format: "build31 mat: rolling resistance %.3f m/s² (stimp %.1f), tape RMS %.1f %%, skid seen %.3f vs not %.3f",
+                     fit.rollingResistanceMps2, fit.stimpFt, fit.rmsRelativeError * 100, mean(seen), mean(unseen)))
+        XCTAssertLessThan(fit.rmsRelativeError, 0.10)
+        XCTAssertEqual(mean(seen) / mean(unseen), 1, accuracy: 0.15)
     }
 
     /// The owner's real putts from build 30: hard ones were rejected ("timing uneven") because
@@ -266,7 +307,11 @@ final class BallTrackerTests: XCTestCase {
             return BallObservation(timestampSec: t0 + dt, px: .zero, mat: Vec2(s * cos(dir), s * sin(dir)), areaPx: 1)
         }
         let m = try ShotFit.fit(points: pts, address: .zero).get()
-        XCTAssertEqual(m.speedMps, v0, accuracy: 1e-6)
+        XCTAssertEqual(m.rollOutSpeedMps, v0, accuracy: 1e-6)
+        // No skid seen: launch speed assumes one ended before the first point.
+        let vRoll = v0 / (1 + (49.0 / 25 - 1) * a / ShotFit.nominalSkidDecelMps2).squareRoot()
+        XCTAssertEqual(m.rollSpeedMps ?? 0, vRoll, accuracy: 1e-6)
+        XCTAssertEqual(m.speedMps, vRoll * 7 / 5, accuracy: 1e-6)
         XCTAssertEqual(m.directionRad, dir, accuracy: 1e-9)
         XCTAssertEqual(m.impactTimeSec, t0, accuracy: 1e-6)
         XCTAssertEqual(m.decelMps2 ?? 0, a, accuracy: 1e-6)

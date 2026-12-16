@@ -1,7 +1,8 @@
 import Foundation
 
-/// A putt with a measured finish: the camera's launch speed and how far the ball really rolled
-/// (address center to rest center, along the mat).
+/// A putt with a measured finish: the camera's roll-out speed (`ShotMeasurement.rollOutSpeedMps`,
+/// the roll traced back to the address) and how far the ball really rolled (address center to
+/// rest center, along the mat).
 public struct MeasuredRoll: Codable, Equatable, Sendable {
     public var speedMps: Double
     public var restDistanceM: Double
@@ -18,11 +19,11 @@ public struct MeasuredRoll: Codable, Equatable, Sendable {
 
 /// The surface's real speed from putts whose finish was measured with a tape.
 ///
-/// Model: rest distance = k·v², i.e. constant rolling resistance `a = 1/(2k)`. The skid at the
-/// start of a putt doesn't break it: a ball launched sliding loses a fixed fraction of its
-/// speed over a skid whose length also grows with v², so the total still scales with v² and the
-/// skid is folded into the effective resistance. A trend in the per-putt values (short putts
-/// reading faster or slower than long ones) shows where that stops holding.
+/// Model: rest distance = k·v², i.e. constant rolling resistance `a = 1/(2k)`, with v the roll-out
+/// speed (the roll traced back to the address, so the skid is already accounted for). This is
+/// the stimp-comparable resistance. A trend in the per-putt values (short putts reading faster
+/// or slower than long ones) shows where that stops holding: on the owner's mat the resistance
+/// grows with speed (about 0.15 + 0.22·v m/s², Dec 2026), which a constant can't follow.
 public struct MatSpeedFit: Equatable, Sendable {
     public let rollingResistanceMps2: Double
     public let count: Int

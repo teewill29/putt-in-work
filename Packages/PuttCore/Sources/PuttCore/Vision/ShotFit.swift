@@ -38,16 +38,24 @@ public struct ShotMeasurement: Codable, Equatable, Sendable {
     public var skidDecelMps2: Double?
     /// How long the ball skidded after impact before it rolled, seconds (0 = none seen).
     public var skidSec: Double?
-    /// Speed when the skid ended and the ball began to roll. When a skid was seen, `speedMps`
-    /// is this × 7/5: the launch speed of a ball without spin that rolls the same way.
+    /// Speed when the skid ended and the ball began to roll; `speedMps` is this × 7/5, the launch
+    /// speed of a ball without spin that rolls the same way. Measured when a skid was seen,
+    /// otherwise worked out from the roll assuming the skid ended before the first usable point.
     public var rollSpeedMps: Double?
     /// Launch speed from extrapolating the fit straight back to the address (a check; noisy when
     /// the skid was short).
     public var extrapolatedSpeedMps: Double?
+    /// The roll traced back to the address: the speed a ball rolling the whole way would need
+    /// there to stop where this one does. This, not `speedMps`, sets how far the putt rolls
+    /// (rest distance = this² / 2·rolling resistance), whether or not the skid was seen.
+    public var rollEquivalentSpeedMps: Double?
+
+    /// The speed that decides the roll-out (older bundles without the field: the launch speed).
+    public var rollOutSpeedMps: Double { rollEquivalentSpeedMps ?? speedMps }
 
     public init(speedMps: Double, directionRad: Double, impactTimeSec: Double, decelMps2: Double?, pointCount: Int,
                 spanSec: Double, lineRmsM: Double, alongRmsM: Double, skidDecelMps2: Double? = nil, skidSec: Double? = nil,
-                rollSpeedMps: Double? = nil, extrapolatedSpeedMps: Double? = nil) {
+                rollSpeedMps: Double? = nil, extrapolatedSpeedMps: Double? = nil, rollEquivalentSpeedMps: Double? = nil) {
         self.speedMps = speedMps
         self.directionRad = directionRad
         self.impactTimeSec = impactTimeSec
@@ -60,6 +68,7 @@ public struct ShotMeasurement: Codable, Equatable, Sendable {
         self.skidSec = skidSec
         self.rollSpeedMps = rollSpeedMps
         self.extrapolatedSpeedMps = extrapolatedSpeedMps
+        self.rollEquivalentSpeedMps = rollEquivalentSpeedMps
     }
 }
 
@@ -75,8 +84,13 @@ public struct ShotReport: Codable, Equatable, Sendable {
 
 /// Fits a straight roll to the ball's positions on the mat (TRACKING.md section 7).
 public enum ShotFit {
-    /// Deceleration assumed when there are too few points to fit one (typical mat).
-    public static let nominalDecelMps2 = 0.6
+    /// Rolling deceleration assumed when there are too few points to fit one (the owner's mat
+    /// measures 0.21–0.36 m/s², Dec 2026).
+    public static let nominalDecelMps2 = 0.25
+    /// Skid deceleration assumed when the skid was too short to see (slow putts, where it's over
+    /// within the first few centimeters). The owner's putts measure 1.1–3.0 m/s², median about 2.3;
+    /// the launch speed moves only ±1.5 % between 1.5 and 3.5.
+    public static let nominalSkidDecelMps2 = 2.5
     public static let minPoints = 4
     public static let minSpanSec = 0.05
     public static let maxLineRmsM = 0.003
@@ -212,6 +226,22 @@ public enum ShotFit {
             skidSec = 0
         }
         let decel: Double? = fit.isLinear ? nil : fit.a2
+        // The roll traced back to the address. Seen skid: the roll parabola through the point
+        // where rolling began. No skid seen: the single parabola is the roll.
+        var rollEquivalent = extrapolated
+        if let vRoll = rollSpeed, !fit.isLinear {
+            let sRoll = fit.position(fit.skidSec)
+            rollEquivalent = (vRoll * vRoll + 2 * max(fit.a2, 0) * max(sRoll, 0)).squareRoot()
+        } else {
+            // Every real putt launches skidding (all the owner's putts fast enough to show it do):
+            // on slow or noisy putts it's over before the first usable point. The ball then rolled
+            // at 5/7 of launch speed from a point s_c = (v_L² − v_R²)/(2·a_skid) along, so
+            // v_eq² = v_R² + 2·a_roll·s_c = v_R²·(1 + (49/25 − 1)·a_roll/a_skid), and launch = v_R·7/5.
+            let aRoll = decel ?? nominalDecelMps2
+            let vRoll = rollEquivalent / (1 + (1 / (rollFraction * rollFraction) - 1) * aRoll / nominalSkidDecelMps2).squareRoot()
+            speed = vRoll / rollFraction
+            rollSpeed = vRoll
+        }
         guard speed > 0.05 else {
             return .failure(PuttError("Re-hit: the ball didn't move toward the target."))
         }
@@ -228,7 +258,7 @@ public enum ShotFit {
                                         decelMps2: decel, pointCount: use.count, spanSec: span,
                                         lineRmsM: lineRms, alongRmsM: alongRms,
                                         skidDecelMps2: skidDecel, skidSec: skidSec, rollSpeedMps: rollSpeed,
-                                        extrapolatedSpeedMps: extrapolated))
+                                        extrapolatedSpeedMps: extrapolated, rollEquivalentSpeedMps: rollEquivalent))
     }
 
     /// Distance along the line against time: a skid at `a1` until `skidSec`, then a roll at `a2`

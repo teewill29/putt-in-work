@@ -610,6 +610,18 @@ public final class BallTracker {
         guard done else { return nil }
         var pts = track
         if stopped { pts.removeLast(3) }
+        // A nudge, not a putt: a few sightings that never got a ball's width past the address
+        // (the putter tapping the ball while lining up, or its stripe beside the ball). Owner's
+        // build 31 shots 5 and 6 were these and showed "re-hit". Start over quietly: the ball is
+        // found again where it now sits.
+        if let a = address, pts.count < ShotFit.minPoints,
+           (pts.map { $0.mat.x - a.mat.x }.max() ?? 0) < 2 * Ball.radiusM {
+            state = .searching
+            address = nil
+            track = []
+            stillSamples = []
+            return .lost
+        }
         var report = ShotReport(address: address, points: pts, measurement: nil, rejection: nil)
         let inCalibrated = pts.filter { $0.mat.x <= markX1 + config.fitBeyondMarksM }
         switch ShotFit.fit(points: inCalibrated.count >= ShotFit.minPoints ? inCalibrated : pts, address: address?.mat) {
