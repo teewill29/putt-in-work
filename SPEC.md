@@ -142,7 +142,7 @@ Recommended gold-standard check: take the rig to a practice green with a known s
 - **Phase 2, greens + 18 holes:** slope physics, cup capture, green format, procedural generator, 18-hole mode, scorecard, green reading overlay, read trainer.
 - **Phase 3, putter metrics:** putter marker tracking, tempo, path, estimated face angle, stroke stats.
 - **Phase 4, mini golf:** walls, bumpers, ramps, starter course.
-- **Phase 5, polish:** green editor, course import/export, nicer visuals, sound.
+- **Phase 5, polish:** green editor, course import/export, nicer visuals, sound. **Sound (owner, Dec 16 2026):** wanted. Ambient course sound (birds), the ball dropping and rattling in the cup, and other course sounds that fit (putter strike, a near-miss lip-out, the ball rolling). Our own or license-free recordings, a volume control and a mute key. Seams: the drill already knows when the ball is holed, lips out or stops.
 - **Phase 6, iPhone tracker (on hold):** iPhone app reusing `PuttCore` at 240fps, sending shots to the Mac over Bonjour. Blocked for now: installing a custom app on an iPhone without Xcode needs a third-party sideloading tool, which may not run on the owner's macOS. Revisit later. Until then, a faster USB camera is the frame rate upgrade.
 
 ## Out of scope for now
