@@ -112,6 +112,7 @@ The owner wants the putting view to work like the putting screens in commercial 
 - Hole out in as few strokes as possible. Scorecard vs. "par 2" per hole.
 - After a putt stops, the next putt starts from where the ball stopped, with the aim reset toward the cup.
 - Green reading aids: the slope grid (see Look on the TV), toggleable. Off = honest practice.
+- **Camera follows the ball (owner, after build 52):** 0.6 s after the strike the TV camera slides along with the rolling ball (same angle, eased in) and stays where the roll ends; the next lie glides it back behind the ball.
 - **Grid look changed after build 47 (owner, GSPro reference):** thin red grid lines squared to the aim line, small white dots inside the lines (narrower than the line, like beads in it, 12 cm apart; owner after build 52: not circles wider than the line). Each 1 m piece of line carries dots sliding toward its low end; their speed is the slope along that line (still dots = flat). Dots on the lines across the putt show the break, dots on the lines along it show up/downhill. Replaces the colored dashes in the squares.
 - **Build 47 (Dec 16 2026):** the aim marker is a pole at the aim point carrying the distance card (no aim line or ring, flag stays in the cup); the slope grid is squared to the ball → aim line and turns with the aim; the round's stimp is set on course select (−/+); Statistics adds putts made, distance made, longest make.
 - **Owner, Dec 16 2026 (next build):**

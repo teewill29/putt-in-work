@@ -47,6 +47,8 @@ final class SceneKitGreen: GreenRenderer {
     static let relief = 2.0
     /// Aim pole height: the flagstick's, so the card reads at the same height over either.
     static let aimPoleM = 2.13
+    /// The camera starts following a rolling ball this long after the strike.
+    static let followDelaySec = 0.6
     /// Where the slope grid is squared up: the ball, and the direction of the aim.
     private var gridAxis: (origin: Vec2, dir: Vec2)?
     private var gridGeneration = 0
@@ -335,7 +337,37 @@ final class SceneKitGreen: GreenRenderer {
             // Rolling without slip spins about up × direction; direction (dx, dy) is scene (−dy, 0, −dx).
             return SCNVector3(CGFloat(-d.x), 0, CGFloat(d.y))
         }
+        // Camera follow (owner, after build 52): after a short delay the camera slides along with
+        // the ball, keeping its angle, easing in so it never jerks. It stays where it ends up; the
+        // next lie glides it back behind the ball.
+        let followDelaySec = Self.followDelaySec
+        let cam = camera
+        let camStart = camera.position
+        let eyeStart = overviewEye, targetStart = overviewTarget
+        func ballAt(_ t: Double) -> (Vec2, Double) {
+            var lo = 0, hi = times.count - 1
+            while lo < hi { let mid = (lo + hi + 1) / 2; if times[mid] <= t { lo = mid } else { hi = mid - 1 } }
+            let i = min(lo, times.count - 2)
+            let f = min(1, max(0, (t - times[i]) / max(times[i + 1] - times[i], 1e-9)))
+            return (positions[i] + (positions[i + 1] - positions[i]) * f, heights[i] + (heights[i + 1] - heights[i]) * f)
+        }
+        let (p0, h0) = ballAt(followDelaySec)
+        func followOffset(_ t: Double) -> SIMD3<Double> {
+            guard t > followDelaySec else { return SIMD3(0, 0, 0) }
+            let x = min(1, (t - followDelaySec) / 0.6)
+            let w = x * x * (3 - 2 * x)
+            let (pb, hb) = ballAt(t)
+            let d = pb - p0
+            return SIMD3(-d.y, hb - h0, -d.x) * w
+        }
+        // Where the follow leaves the camera (computed up front: the completion runs on another task).
+        let finalFollow = followOffset(last.timeSec)
         let rollAction = SCNAction.customAction(duration: last.timeSec) { node, elapsed in
+            if Double(elapsed) > followDelaySec {
+                let follow = followOffset(Double(elapsed))
+                cam.position = SCNVector3(camStart.x + CGFloat(follow.x), camStart.y + CGFloat(follow.y),
+                                          camStart.z + CGFloat(follow.z))
+            }
             let t = Double(elapsed)
             var lo = 0, hi = times.count - 1
             while lo < hi { let mid = (lo + hi + 1) / 2; if times[mid] <= t { lo = mid } else { hi = mid - 1 } }
@@ -360,6 +392,9 @@ final class SceneKitGreen: GreenRenderer {
             Task { @MainActor in
                 guard let self else { return }
                 self.flowing = false
+                // Markers over the picture use the camera where the follow left it.
+                self.overviewEye = eyeStart + finalFollow
+                self.overviewTarget = targetStart + finalFollow
                 self.ballPos = roll.outcome == .holed ? self.cupPos : roll.finalPosition
                 self.trail = self.ribbon(positions, width: 0.01, color: NSColor(calibratedRed: 1, green: 0.85, blue: 0.25, alpha: 0.7),
                                          lift: 0.002)
