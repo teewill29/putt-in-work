@@ -65,3 +65,11 @@ branding.
      where putts finished around the cup.
    - Buttons: Replay (the last roll on the green at half speed), Scorecard, Continue.
    - The camera clip replay of the stroke comes later: it needs frames kept from the putt test.
+
+## Next build (owner, Dec 16 2026; not started)
+
+- **Aim marker, GSPro style.** Remove the aim line from the ball and the aim circle. The aim is the
+  distance card over the pin: it sits on a thin pole planted at the aim point and moves with the aim
+  (click or ←/→). The real flag stays in the cup. At the default aim the card is over the flag.
+- **Statistics tab:** add total distance of putts made, putts made, and the other putting stats the
+  owner picks (he's choosing which ones).
