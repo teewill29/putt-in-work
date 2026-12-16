@@ -13,6 +13,7 @@ enum SnapshotRunner {
         var log: [String] = []
         let size = CGSize(width: 1920, height: 1080)
         let r = SceneKitGreen()
+        r.animatesCamera = false
 
         func save(_ name: String, size: CGSize = CGSize(width: 1920, height: 1080), jpeg: Bool = false) {
             let (img, how) = r.snapshot(size: size)
@@ -63,9 +64,15 @@ enum SnapshotRunner {
                 }
                 r.lookTopDown()
                 save(tag + "-top", size: small, jpeg: true)
-                log.append(String(format: "%@ hole %d: %.1f ft, rise %.1f in, par %d", entry.name, hi + 1,
+                var line = String(format: "%@ hole %d: %.1f ft, rise %.1f in, par %d", entry.name, hi + 1,
                                   Units.feet(fromMeters: (cup - hole.start).length),
-                                  Units.inches(fromMeters: g.rise(from: hole.start, to: cup)), hole.par))
+                                  Units.inches(fromMeters: g.rise(from: hole.start, to: cup)), hole.par)
+                // The read trainer's answer for this putt (stimp 10, 1 ft past), as a sanity check.
+                if hi < 3, let read = ReadSolver.solve(green: g, ball: hole.start, cup: cup) {
+                    line += String(format: " · read: plays like %.1f ft, aim %.1f in %@", Units.feet(fromMeters: read.feelM),
+                                   Units.inches(fromMeters: abs(read.aimOffsetM)), read.aimOffsetM >= 0 ? "left" : "right")
+                }
+                log.append(line)
             }
         }
         try? log.joined(separator: "\n").write(to: dir.appendingPathComponent("log.txt"), atomically: true, encoding: .utf8)

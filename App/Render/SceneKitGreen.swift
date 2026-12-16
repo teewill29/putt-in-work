@@ -26,11 +26,16 @@ final class SceneKitGreen: GreenRenderer {
     private var aimLine: SCNNode?
     private var trail: SCNNode?
     private var floorNode = SCNNode()
+    private var surroundings: SCNNode?
     private var green: Green?
     private var greenID = ""
     private var ballPos = Vec2.zero
     private var cupPos = Vec2.zero
     private var flowing = false
+    /// The camera glides to the next putt on the same green instead of cutting (off for snapshots).
+    var animatesCamera = true
+    private var newGreen = true
+    private var gliding = false
     /// Heights are drawn this many times taller than they are, so a 2 % slope shows in the
     /// shading and the grid's drape (physics, numbers and the ball's path use the true heights).
     static let relief = 2.0
@@ -196,10 +201,15 @@ final class SceneKitGreen: GreenRenderer {
         gridNode?.removeFromParentNode()
         trail?.removeFromParentNode()
         trail = nil
+        newGreen = true
         let t = buildTerrain(g)
         scene.rootNode.addChildNode(t.node)
         terrain = t.node
         floorNode.position = SCNVector3(0, CGFloat(t.baseHeight - 0.02), 0)
+        surroundings?.removeFromParentNode()
+        let around = Surroundings.build(green: g, baseHeight: t.baseHeight - 0.02, groundHeight: t.groundHeight)
+        scene.rootNode.addChildNode(around)
+        surroundings = around
         let grid = buildSlopeGrid(g)
         grid.isHidden = !slopeGridVisible
         scene.rootNode.addChildNode(grid)
@@ -221,7 +231,24 @@ final class SceneKitGreen: GreenRenderer {
         flagNode.position = pos(c)
         buildZoneRing()
         setAim(aim)
-        placeCamera()
+        if animatesCamera && !newGreen {
+            // Glide behind the new lie, like a sim walking the golfer to the ball.
+            SCNTransaction.begin()
+            SCNTransaction.animationDuration = 1.2
+            SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            placeCamera()
+            SCNTransaction.commit()
+            gliding = true
+            updateRenderLoop()
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 1_400_000_000)
+                self?.gliding = false
+                self?.updateRenderLoop()
+            }
+        } else {
+            placeCamera()
+        }
+        newGreen = false
         scnView.setNeedsDisplay(scnView.bounds)
     }
 
@@ -368,7 +395,7 @@ final class SceneKitGreen: GreenRenderer {
 
     // MARK: Terrain
 
-    private func buildTerrain(_ g: Green) -> (node: SCNNode, baseHeight: Double) {
+    private func buildTerrain(_ g: Green) -> (node: SCNNode, baseHeight: Double, groundHeight: (Vec2) -> Double) {
         let grid = g.heights
         let step = max(grid.cellSizeM, 0.25)
         let lo = grid.origin, hi = grid.maxCorner
@@ -386,23 +413,28 @@ final class SceneKitGreen: GreenRenderer {
         }
         let base = minH - 0.02
         let blendFrom = 1.5, blendTo = min(GreenGenerator.marginM, 0.5 * min(hi.x - lo.x, hi.y - lo.y)) - 0.3
+        /// Drawn ground height and slope at p: the green's (× relief), easing to `base` past 1.5 m off the green.
+        func ground(_ p: Vec2) -> (h: Double, grad: Vec2) {
+            let sm = grid.sample(Vec2(min(max(p.x, lo.x), hi.x), min(max(p.y, lo.y), hi.y)))
+            var h = sm.height * Self.relief
+            var grad = sm.gradient * Self.relief
+            if !g.contains(p) {
+                let out = g.nearestEdgePoint(to: p).distanceM
+                if out > blendFrom {
+                    let u = min(1, (out - blendFrom) / max(0.1, blendTo - blendFrom))
+                    let w = u * u * (3 - 2 * u)
+                    h = h + (base - h) * w
+                    grad = grad * (1 - w)
+                }
+            }
+            return (h, grad)
+        }
         var verts: [SCNVector3] = [], normals: [SCNVector3] = [], uv0: [CGPoint] = [], uv1: [CGPoint] = []
         verts.reserveCapacity(nx * ny)
         for j in 0..<ny {
             for i in 0..<nx {
                 let p = Vec2(lo.x + Double(i) * step, lo.y + Double(j) * step)
-                let sm = grid.sample(p)
-                var h = sm.height * Self.relief
-                var grad = sm.gradient * Self.relief
-                if !g.contains(p) {
-                    let out = g.nearestEdgePoint(to: p).distanceM
-                    if out > blendFrom {
-                        let u = min(1, (out - blendFrom) / max(0.1, blendTo - blendFrom))
-                        let w = u * u * (3 - 2 * u)
-                        h = h + (base - h) * w
-                        grad = grad * (1 - w)
-                    }
-                }
+                let (h, grad) = ground(p)
                 verts.append(SCNVector3(CGFloat(-p.y), CGFloat(h), CGFloat(-p.x)))
                 let n = SCNVector3(CGFloat(grad.y), 1, CGFloat(grad.x))
                 let l = (n.x * n.x + n.y * n.y + n.z * n.z).squareRoot()
@@ -430,7 +462,7 @@ final class SceneKitGreen: GreenRenderer {
         geo.materials = [m]
         let node = SCNNode(geometry: geo)
         node.castsShadow = false
-        return (node, base)
+        return (node, base, { ground($0).h })
     }
 
     // MARK: Slope grid
@@ -539,9 +571,9 @@ final class SceneKitGreen: GreenRenderer {
 
     private func updateRenderLoop() {
         let gridOn = slopeGridVisible && gridNode != nil && gridFlows
-        scnView.rendersContinuously = flowing || gridOn
+        scnView.rendersContinuously = flowing || gliding || gridOn
         // While the grid flows between putts, 30 fps is plenty and leaves CPU for tracking.
-        scnView.preferredFramesPerSecond = flowing ? 60 : 30
+        scnView.preferredFramesPerSecond = flowing || gliding ? 60 : 30
     }
 
     private func hAt(_ p: Vec2) -> Double { (green?.height(at: p) ?? 0) * Self.relief }

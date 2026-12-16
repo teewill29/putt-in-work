@@ -369,6 +369,9 @@ final class PuttTestController {
         case 5:  // G: slope grid on/off
             guard play.isOpen else { return false }
             play.gridVisible.toggle()
+        case 46:  // M: sound on/off
+            guard play.isOpen else { return false }
+            play.soundOn.toggle()
         case 36, 76, 121, 49:  // Return, Enter, Page Down, Space: next hole
             guard play.isOpen else { return false }
             play.skip()

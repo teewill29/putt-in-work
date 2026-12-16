@@ -13,8 +13,11 @@ final class PlayController: ObservableObject {
         case ladder = "Ladder 3–30 ft"
         case random = "Random 5–25 ft"
         case round = "18 holes"
+        case read = "Read"
         var id: String { rawValue }
         var isRound: Bool { self == .round }
+        /// Modes on sloped greens with an aim marker (not the flat drill).
+        var isGreen: Bool { self == .round || self == .read }
     }
 
     @Published var modeChoice: ModeChoice = .fixed { didSet { if modeChoice != oldValue { applyMode() } } }
@@ -48,6 +51,16 @@ final class PlayController: ObservableObject {
         }
     }
     @Published private(set) var summary: RoundSummary?
+    // Read trainer.
+    @Published private(set) var quiz = ReadQuiz()
+    @Published private(set) var readPutt: ReadQuiz.Putt?
+    /// The golfer's read: feel distance (↑/↓) and aim point (←/→ or click).
+    @Published private(set) var readFeelM = 0.0
+    @Published private(set) var readAim = Vec2.zero
+    /// Set once the read is locked in (Return, or a putt): the right answer is showing.
+    @Published private(set) var readAnswer: ReadQuiz.Answer?
+    private var quizCourses: [Course]?
+    private var quizRng = SplitMix64(seed: UInt64(Date().timeIntervalSince1970))
     private var clickTarget: ClickTarget?
 
     /// Saved courses shipped in the app (App/Courses/*.json), in file-name order.
@@ -62,6 +75,8 @@ final class PlayController: ObservableObject {
         }
     }()
 
+    @Published var soundOn = !UserDefaults.standard.bool(forKey: "sound.muted") { didSet { SoundBoard.shared.muted = !soundOn } }
+    @Published var soundVolume = UserDefaults.standard.object(forKey: "sound.volume") as? Double ?? 0.8 { didSet { SoundBoard.shared.volume = Float(soundVolume) } }
     @Published var gridVisible = true { didSet { renderer?.slopeGridVisible = gridVisible; UserDefaults.standard.set(!gridVisible, forKey: "play.gridHidden") } }
 
     private var drill: DistanceDrill
@@ -125,11 +140,20 @@ final class PlayController: ObservableObject {
         w.orderFront(nil)
         window = w
         isOpen = true
-        if modeChoice.isRound, round == nil { startRound() } else { showCurrent() }
+        SoundBoard.shared.start()
+        if modeChoice.isRound, round == nil { startRound() } else if modeChoice == .read, readPutt == nil { nextReadPutt() } else { showCurrent() }
     }
 
     /// Click to aim: a click on the green on the TV puts the aim marker there (round only).
     private func clicked(atContainerPoint p: CGPoint, in container: NSView) {
+        if modeChoice == .read {
+            guard !rolling, readPutt != nil, readAnswer == nil, let rend = renderer else { return }
+            let local = rend.view.convert(p, from: container)
+            guard let g = rend.greenPoint(atViewPoint: local) else { return }
+            readAim = g
+            rend.setAim(g)
+            return
+        }
         guard modeChoice.isRound, !rolling, var r = round, !r.holeDone, let rend = renderer else { return }
         let local = rend.view.convert(p, from: container)
         guard let g = rend.greenPoint(atViewPoint: local) else { return }
@@ -146,6 +170,7 @@ final class PlayController: ObservableObject {
         isOpen = false
         rolling = false
         screenNote = ""
+        SoundBoard.shared.stop()
     }
 
     // MARK: Input from the tracker
@@ -175,6 +200,11 @@ final class PlayController: ObservableObject {
         }
         if rolling { return }
         rejection = nil
+        if modeChoice == .read {
+            readPutted(m, rend)
+            return
+        }
+        SoundBoard.shared.strike(speedMps: m.speedMps)
         if modeChoice.isRound {
             guard var r = round else { return }
             if r.holeDone {
@@ -197,6 +227,7 @@ final class PlayController: ObservableObject {
                 summary = s
                 store.saveSummary(s, course: r.course.name)
             }
+            SoundBoard.shared.roll(p.roll)
             rend.play(p.roll) { [weak self] in
                 guard let self else { return }
                 self.rolling = false
@@ -221,6 +252,7 @@ final class PlayController: ObservableObject {
         rolling = true
         resetPending = true
         lastPutt = nil
+        SoundBoard.shared.roll(putt.roll)
         rend.play(putt.roll) { [weak self] in
             guard let self else { return }
             self.rolling = false
@@ -241,6 +273,10 @@ final class PlayController: ObservableObject {
     /// Return / Page Down: next hole (drill: next target; round: next hole once this one is done).
     func skip() {
         guard !rolling, preparing == nil else { return }
+        if modeChoice == .read {
+            if readPutt == nil || readAnswer != nil { nextReadPutt() } else { revealRead() }
+            return
+        }
         if modeChoice.isRound {
             guard let r = round else { startRound(); return }
             if r.isFinished { startRound(); return }
@@ -261,6 +297,11 @@ final class PlayController: ObservableObject {
     }
 
     func changeTarget(byFt d: Double) {
+        if modeChoice == .read {
+            guard readPutt != nil, readAnswer == nil, !rolling else { return }
+            readFeelM = max(Units.meters(fromFeet: 1), readFeelM + Units.meters(fromFeet: d))
+            return
+        }
         guard case .fixed = drill.mode, !modeChoice.isRound, !rolling else { return }
         drill.nudgeFixedTarget(byM: Units.meters(fromFeet: d))
         UserDefaults.standard.set(Units.feet(fromMeters: drill.currentTargetM).rounded(), forKey: "drill.fixedFt")
@@ -277,11 +318,19 @@ final class PlayController: ObservableObject {
         stimpFt = min(30, max(4, (v * 2).rounded() / 2))
         drill.stimpFt = stimpFt
         UserDefaults.standard.set(stimpFt, forKey: "drill.stimpFt")
+        if modeChoice == .read { return }  // applies from the next read
         showCurrent()
     }
 
     /// ←/→: in a round, aim half a cup left or right; in the drill, green speed.
     func arrow(left: Bool) {
+        if modeChoice == .read {
+            guard let p = readPutt, readAnswer == nil, !rolling else { return }
+            let dir = (p.cup - p.ball).normalized
+            readAim = readAim + Vec2(-dir.y, dir.x) * ((left ? 1 : -1) * Cup.radiusM)
+            renderer?.setAim(readAim)
+            return
+        }
         if modeChoice.isRound {
             guard var r = round, !rolling, !r.holeDone else { return }
             r.moveAim(leftByM: (left ? 1 : -1) * Cup.radiusM)
@@ -293,6 +342,12 @@ final class PlayController: ObservableObject {
     }
 
     func resetAim() {
+        if modeChoice == .read {
+            guard let p = readPutt, readAnswer == nil, !rolling else { return }
+            readAim = p.cup
+            renderer?.setAim(readAim)
+            return
+        }
         guard var r = round, modeChoice.isRound, !rolling else { return }
         r.resetAim()
         round = r
@@ -307,7 +362,8 @@ final class PlayController: ObservableObject {
         rejection = nil
         climbCleared = nil
         store = SessionStore()
-        if modeChoice.isRound { startRound() } else { showCurrent() }
+        quiz = ReadQuiz()
+        if modeChoice.isRound { startRound() } else if modeChoice == .read { nextReadPutt() } else { showCurrent() }
     }
 
     func openSessionsFolder() { SessionStore.openFolder() }
@@ -327,6 +383,8 @@ final class PlayController: ObservableObject {
             drill.mode = .random(minM: Units.meters(fromFeet: 5), maxM: Units.meters(fromFeet: 25))
         case .round:
             if round == nil { startRound(); return }
+        case .read:
+            if readPutt == nil { nextReadPutt(); return }
         }
         if !rolling { showCurrent() }
     }
@@ -379,11 +437,91 @@ final class PlayController: ObservableObject {
         }
     }
 
+    // MARK: Read trainer
+
+    func nextReadPutt() {
+        guard preparing == nil, !rolling else { return }
+        preparing = "Reading the green…"
+        rejection = nil
+        let stimp = stimpFt
+        let cached = quizCourses
+        var rng = quizRng
+        quizRng = SplitMix64(seed: rng.next())
+        let files = Self.courses.map(\.url)
+        let seed = rng.next()
+        Task { [weak self] in
+            let result: ([Course], ReadQuiz.Putt?) = await Task.detached(priority: .userInitiated) {
+                var rng = SplitMix64(seed: seed)
+                let courses = cached ?? files.compactMap { u in (try? Data(contentsOf: u)).flatMap { try? Course.decoded($0) } }
+                let pool = courses.isEmpty ? [Course.generated(seed: rng.next(), holes: 3)] : courses
+                return (courses, ReadQuiz.pick(from: pool, stimpFt: stimp, rng: &rng))
+            }.value
+            guard let self else { return }
+            self.preparing = nil
+            if !result.0.isEmpty { self.quizCourses = result.0 }
+            guard let p = result.1 else {
+                self.rejection = "Couldn't find a putt to read. Press Return to try again."
+                return
+            }
+            self.readPutt = p
+            self.readAnswer = nil
+            self.lastGreenPutt = nil
+            // Start the dial at the straight distance, rounded to the foot: the read is the adjustment.
+            self.readFeelM = Units.meters(fromFeet: max(1, Units.feet(fromMeters: p.read.distanceM).rounded()))
+            self.readAim = p.cup
+            self.showCurrent()
+        }
+    }
+
+    /// Return with no putt: lock in the dialed read, show the right one and roll it.
+    private func revealRead() {
+        guard let p = readPutt, readAnswer == nil, let rend = renderer else { return }
+        let a = ReadQuiz.Answer(putt: p, feelM: readFeelM,
+                                aimM: ReadQuiz.aimOffsetM(ball: p.ball, cup: p.cup, aimPoint: readAim))
+        quiz.record(a)
+        readAnswer = a
+        store.addRead(a, label: p.label)
+        let roll = RollSimulator().simulate(on: p.green, from: p.ball, launchSpeedMps: p.read.launchSpeedMps,
+                                            directionRad: p.read.directionRad, cup: p.cup)
+        rolling = true
+        SoundBoard.shared.roll(roll)
+        rend.play(roll) { [weak self] in self?.rolling = false }
+    }
+
+    /// A putt in the read trainer: plays his stroke on his read's aim; splits read and stroke error.
+    private func readPutted(_ m: ShotMeasurement, _ rend: GreenRenderer) {
+        guard let p = readPutt else { return }
+        if readAnswer != nil {
+            rejection = "Press Return for the next read."
+            return
+        }
+        let aimDir = atan2(readAim.y - p.ball.y, readAim.x - p.ball.x)
+        let roll = RollSimulator().simulate(on: p.green, from: p.ball, launchSpeedMps: m.rollOutSpeedMps,
+                                            directionRad: aimDir + m.directionRad, cup: p.cup)
+        let strokeFeel = m.rollOutSpeedMps * m.rollOutSpeedMps / (2 * p.green.rollingResistanceOnGreenMps2)
+        let a = ReadQuiz.Answer(putt: p, feelM: readFeelM, aimM: ReadQuiz.aimOffsetM(ball: p.ball, cup: p.cup, aimPoint: readAim),
+                                strokeFeelM: strokeFeel, holed: roll.outcome == .holed)
+        quiz.record(a)
+        readAnswer = a
+        store.addRead(a, label: p.label)
+        rolling = true
+        SoundBoard.shared.strike(speedMps: m.speedMps)
+        SoundBoard.shared.roll(roll)
+        rend.play(roll) { [weak self] in self?.rolling = false }
+    }
+
     // MARK: Scene
 
     private func showCurrent() {
         resetPending = false
         guard let rend = renderer else { holeTargetM = drill.currentTargetM; return }
+        if modeChoice == .read {
+            guard let p = readPutt else { return }
+            rend.zoneRadiusM = nil
+            rend.load(green: p.green, id: "read-\(p.label)-\(p.green.stimpFt)")
+            rend.place(ball: p.ball, cup: p.cup, aim: readAim)
+            return
+        }
         if modeChoice.isRound {
             guard let r = round else { return }
             rend.zoneRadiusM = r.gimmeM > 0 ? r.gimmeM : nil
@@ -421,10 +559,12 @@ final class PlayController: ObservableObject {
         case .ladder: return "ladder"
         case .random: return "random"
         case .round: return "round"
+        case .read: return "read"
         }
     }
 
     var targetText: String {
+        if modeChoice == .read { return readPutt.map { Self.distanceText($0.read.distanceM) } ?? "—" }
         if modeChoice.isRound, let r = round { return Self.distanceText(r.distanceToCupM) }
         return "\(Int(Units.feet(fromMeters: holeTargetM).rounded())) ft"
     }
@@ -432,6 +572,7 @@ final class PlayController: ObservableObject {
     var statusText: String {
         if let p = preparing { return p }
         if rolling { return "Rolling…" }
+        if modeChoice == .read, readAnswer != nil { return "Return = next read" }
         if modeChoice.isRound, let r = round, r.holeDone {
             return r.isFinished ? "Round over · Return = new course" : "Put a ball down for the next hole"
         }
@@ -452,11 +593,37 @@ final class PlayController: ObservableObject {
         }
     }
 
+    /// The strip across the top of the TV's hole card.
+    var headerText: String {
+        if modeChoice == .read { return readAnswer == nil ? "READ THE PUTT" : "THE READ" }
+        if modeChoice.isRound {
+            guard let r = round else { return "18 HOLES" }
+            let stroke = r.strokes.last.map { $0 + (r.holeDone ? 0 : 1) } ?? 1
+            return "HOLE \(r.holeIndex + 1)  ·  PAR \(r.hole.par)  ·  STROKE \(stroke)"
+        }
+        switch modeChoice {
+        case .climb: return "CLIMB THE LADDER"
+        case .ladder: return "LADDER"
+        case .random: return "RANDOM DISTANCE"
+        default: return "DISTANCE DRILL"
+        }
+    }
+
     /// Lines under the big distance: what the golfer needs to read the putt.
     var infoLines: [String] {
+        if modeChoice == .read {
+            guard let p = readPutt else { return [] }
+            let riseIn = Units.inches(fromMeters: abs(p.read.riseM))
+            var l = [(riseIn < 0.5 ? "Level" : String(format: "%.0f in %@", riseIn, p.read.riseM > 0 ? "uphill" : "downhill"))
+                     + String(format: " · stimp %g", p.green.stimpFt)]
+            let aim = ReadQuiz.aimOffsetM(ball: p.ball, cup: p.cup, aimPoint: readAim)
+            l.append("Your read: plays like " + Self.distanceText(readFeelM) + " · " + Self.aimText(aim))
+            if readAnswer == nil { l.append("↑↓ feel · ←→ or click aim · Return to check, or putt it") }
+            return l
+        }
         if modeChoice.isRound {
             guard let r = round else { return [] }
-            var l = ["Hole \(r.holeIndex + 1) of \(r.course.holes.count) · Par \(r.hole.par) · Stroke \(r.strokes.last.map { $0 + (r.holeDone ? 0 : 1) } ?? 1)"]
+            var l: [String] = []
             let rise = r.riseToCupM
             let riseIn = Units.inches(fromMeters: abs(rise))
             l.append(riseIn < 0.5 ? "Level" : String(format: "%.0f in %@", riseIn, rise > 0 ? "uphill" : "downhill"))
@@ -480,6 +647,17 @@ final class PlayController: ObservableObject {
 
     /// Top right: session numbers.
     var statsLines: [String] {
+        if modeChoice == .read {
+            guard !quiz.answers.isEmpty else { return [] }
+            var l = ["\(quiz.answers.count) read\(quiz.answers.count == 1 ? "" : "s")"]
+            if let f = quiz.meanAbsFeelErrorM { l.append("Feel off by " + Self.lengthText(f) + " avg") }
+            if let b = quiz.meanFeelErrorM, quiz.answers.count >= 3, abs(b) >= Units.meters(fromFeet: 0.5) {
+                l.append("You read putts " + Self.lengthText(b) + (b > 0 ? " long" : " short"))
+            }
+            if let a = quiz.meanAbsAimErrorM { l.append("Aim off by " + Self.lengthText(a) + " avg") }
+            if let s = quiz.meanAbsStrokeErrorM { l.append("Stroke off by " + Self.lengthText(s) + " avg") }
+            return l
+        }
         if modeChoice.isRound {
             guard let r = round else { return [] }
             let card = r.scorecard
@@ -505,6 +683,16 @@ final class PlayController: ObservableObject {
             l.append(String(format: "Start line spread ±%.1f°", Units.degrees(fromRadians: s.startLineSpreadRad)))
         }
         return l
+    }
+
+    /// "Aim at the hole", "Aim 4 in left (1 cup)".
+    static func aimText(_ offsetM: Double) -> String {
+        let inches = Units.inches(fromMeters: abs(offsetM))
+        if inches < 0.5 { return "aim at the hole" }
+        let cups = abs(offsetM) / (2 * Cup.radiusM)
+        let c = (cups * 2).rounded() / 2
+        return "aim " + lengthText(offsetM) + (offsetM > 0 ? " left" : " right")
+            + (c >= 0.5 ? String(format: " (%g cup%@)", c, c > 1 ? "s" : "") : "")
     }
 
     /// "7 in", "2 ft 3 in", rounded to the inch.

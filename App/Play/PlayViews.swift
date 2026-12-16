@@ -11,28 +11,33 @@ struct TVHUD: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 4 * k) {
+                        Text(play.headerText)
+                            .font(.system(size: 24 * k, weight: .heavy))
+                            .tracking(2 * k)
+                            .opacity(0.85)
                         Text(play.targetText)
-                            .font(.system(size: 120 * k, weight: .heavy, design: .rounded))
+                            .font(.system(size: 112 * k, weight: .heavy, design: .rounded))
+                            .monospacedDigit()
                         ForEach(play.infoLines, id: \.self) { line in
                             Text(line)
                                 .font(.system(size: 32 * k, weight: .semibold))
-                                .opacity(0.9)
+                                .opacity(0.92)
                         }
-                        Text(play.statusText)
-                            .font(.system(size: 46 * k, weight: .heavy))
-                            .foregroundColor(play.statusColor)
-                            .padding(.top, 8 * k)
+                        HStack(spacing: 12 * k) {
+                            Circle().fill(play.statusColor).frame(width: 20 * k, height: 20 * k)
+                            Text(play.statusText).font(.system(size: 38 * k, weight: .heavy))
+                        }
+                        .padding(.top, 10 * k)
                     }
-                    .padding(24 * k)
-                    .background(RoundedRectangle(cornerRadius: 20 * k).fill(Color.black.opacity(0.45)))
+                    .modifier(SimPanel(k: k, accent: Color(red: 0.2, green: 0.75, blue: 0.35)))
                     Spacer()
                     if !play.statsLines.isEmpty {
                         VStack(alignment: .trailing, spacing: 6 * k) {
                             ForEach(play.statsLines, id: \.self) { Text($0) }
                         }
-                        .font(.system(size: 32 * k, weight: .semibold))
-                        .padding(24 * k)
-                        .background(RoundedRectangle(cornerRadius: 20 * k).fill(Color.black.opacity(0.45)))
+                        .font(.system(size: 30 * k, weight: .semibold))
+                        .monospacedDigit()
+                        .modifier(SimPanel(k: k, accent: Color(red: 0.95, green: 0.75, blue: 0.2)))
                     }
                 }
                 Spacer()
@@ -60,8 +65,7 @@ struct TVHUD: View {
                 .font(.system(size: 48 * k, weight: .heavy))
                 .foregroundColor(Color(red: 1, green: 0.45, blue: 0.4))
                 .multilineTextAlignment(.center)
-                .padding(28 * k)
-                .background(RoundedRectangle(cornerRadius: 22 * k).fill(Color.black.opacity(0.65)))
+                .modifier(SimPanel(k: k, accent: Color(red: 1, green: 0.35, blue: 0.3)))
         } else if play.modeChoice.isRound {
             if let p = play.lastGreenPutt, !play.rolling {
                 resultCard(headline: play.lastGreenHeadline, color: PlayController.greenResultColor(p), sub: nil,
@@ -69,6 +73,8 @@ struct TVHUD: View {
                            rolledM: ((p.holed ? p.cup : p.roll.finalPosition) - p.from).length,
                            last: ("Leave", p.holed ? "—" : PlayController.lengthText(p.leaveM)), k)
             }
+        } else if play.modeChoice == .read {
+            if let a = play.readAnswer, !play.rolling { readCard(a, k) }
         } else if let p = play.lastPutt, !play.rolling {
             resultCard(headline: PlayController.resultText(p), color: PlayController.resultColor(p), sub: play.climbText,
                        launchSpeedMps: p.launchSpeedMps, startLineRad: p.startLineRad, rolledM: p.rolledM,
@@ -92,9 +98,43 @@ struct TVHUD: View {
                 stat(last.0, last.1, k)
             }
         }
-        .padding(.horizontal, 40 * k)
-        .padding(.vertical, 24 * k)
-        .background(RoundedRectangle(cornerRadius: 22 * k).fill(Color.black.opacity(0.6)))
+        .modifier(SimPanel(k: k, accent: color))
+    }
+
+    /// Read trainer: the right read next to his, and (if he putted it) read error vs stroke error.
+    private func readCard(_ a: ReadQuiz.Answer, _ k: CGFloat) -> some View {
+        let feelErrFt = abs(Units.feet(fromMeters: a.feelErrorM))
+        let headline: String
+        let color: Color
+        if a.holed == true {
+            headline = "Holed!"; color = .green
+        } else if feelErrFt <= 1 && abs(Units.inches(fromMeters: a.aimErrorM)) <= 2 {
+            headline = "Good read"; color = .green
+        } else if feelErrFt <= 3 {
+            headline = "Close"; color = Color(red: 1, green: 0.85, blue: 0.3)
+        } else {
+            headline = "Misread"; color = .orange
+        }
+        func signed(_ m: Double, _ pos: String, _ neg: String) -> String {
+            abs(Units.inches(fromMeters: m)) < 0.5 ? "spot on" : PlayController.lengthText(m) + " " + (m > 0 ? pos : neg)
+        }
+        return VStack(spacing: 12 * k) {
+            Text(headline)
+                .font(.system(size: 76 * k, weight: .heavy, design: .rounded))
+                .foregroundColor(color)
+            Text("Right read: plays like " + PlayController.distanceText(a.rightFeelM) + " · " + PlayController.aimText(a.rightAimM))
+                .font(.system(size: 40 * k, weight: .bold))
+            HStack(spacing: 44 * k) {
+                stat("Your feel", PlayController.distanceText(a.feelM), k)
+                stat("Read error", signed(a.feelErrorM, "long", "short"), k)
+                stat("Aim error", signed(a.aimErrorM, "left", "right"), k)
+                if let s = a.strokeErrorM, let f = a.strokeFeelM {
+                    stat("Your stroke", PlayController.distanceText(f), k)
+                    stat("Stroke error", signed(s, "long", "short"), k)
+                }
+            }
+        }
+        .modifier(SimPanel(k: k, accent: color))
     }
 
     private func scorecard(_ r: Round, _ k: CGFloat) -> some View {
@@ -120,8 +160,7 @@ struct TVHUD: View {
             Text("Total \(total) · \(tp == 0 ? "even" : (tp > 0 ? "+\(tp)" : "\(tp)"))")
                 .font(.system(size: 40 * k, weight: .heavy))
         }
-        .padding(24 * k)
-        .background(RoundedRectangle(cornerRadius: 22 * k).fill(Color.black.opacity(0.6)))
+        .modifier(SimPanel(k: k, accent: nil))
     }
 
     /// End of round: strokes gained against the baseline and where the strokes went.
@@ -145,8 +184,7 @@ struct TVHUD: View {
                 }
             }
         }
-        .padding(24 * k)
-        .background(RoundedRectangle(cornerRadius: 22 * k).fill(Color.black.opacity(0.6)))
+        .modifier(SimPanel(k: k, accent: nil))
     }
 
     private func stat(_ label: String, _ value: String, _ k: CGFloat) -> some View {
@@ -177,9 +215,11 @@ struct PlayPanel: View {
                         ForEach(PlayController.ModeChoice.allCases) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
-                    .frame(width: 560)
+                    .frame(width: 660)
                     .disabled(play.rolling || play.preparing != nil)
                     Toggle("Slope grid (G)", isOn: $play.gridVisible)
+                    Toggle("Sound (M)", isOn: $play.soundOn)
+                    Slider(value: $play.soundVolume, in: 0...1).frame(width: 110).disabled(!play.soundOn)
                     Spacer()
                 }
                 HStack(spacing: 10) {
@@ -201,6 +241,20 @@ struct PlayPanel: View {
                         Button("Next hole (Return)") { play.skip() }
                         Button("Restart round") { play.newSession() }
                         Text(String(format: "stimp %g", play.round?.green.stimpFt ?? play.stimpFt)).foregroundColor(.secondary)
+                    } else if play.modeChoice == .read {
+                        Text("Feel").font(.headline)
+                        Button("−") { play.changeTarget(byFt: -1) }.disabled(play.readAnswer != nil)
+                        Text(PlayController.distanceText(play.readFeelM)).font(.system(size: 22, weight: .bold)).frame(minWidth: 70)
+                        Button("+") { play.changeTarget(byFt: 1) }.disabled(play.readAnswer != nil)
+                        Button("Aim ←") { play.arrow(left: true) }
+                        Button("Aim →") { play.arrow(left: false) }
+                        Button("Reset aim (A)") { play.resetAim() }
+                        Button(play.readAnswer == nil ? "Check read (Return)" : "Next read (Return)") { play.skip() }
+                        Divider().frame(height: 22)
+                        Button("−") { play.changeStimp(by: -0.5) }
+                        Text(String(format: "stimp %g", play.stimpFt)).font(.system(size: 18, weight: .semibold)).frame(minWidth: 90)
+                        Button("+") { play.changeStimp(by: 0.5) }
+                        Button("New session") { play.newSession() }
                     } else {
                         Text("Hole").font(.headline)
                         Button("−") { play.changeTarget(byFt: -1) }.disabled(!play.canChangeTarget)
@@ -228,7 +282,9 @@ struct PlayPanel: View {
                 if !play.screenNote.isEmpty {
                     Text(play.screenNote).font(.callout).foregroundColor(.secondary)
                 }
-                Text(play.modeChoice.isRound
+                Text(play.modeChoice == .read
+                     ? "Read it like a sim: ↑/↓ = feel distance ±1 ft · ←/→ or click the green = aim · A = aim at the hole · Return = check your read (or putt it on the mat) · stimp applies from the next read"
+                     : play.modeChoice.isRound
                      ? "Click the green on the TV to aim · ←/→ = aim half a cup · A = aim at the hole · G = slope grid · Return = next hole when done · B = check for ball"
                      : "↑/↓ = hole ±1 ft · ←/→ = green speed · G = slope grid · Return or Page Down = next hole · B = check for ball")
                     .font(.caption).foregroundColor(.secondary)
@@ -236,5 +292,32 @@ struct PlayPanel: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(4)
         }
+    }
+}
+
+/// The TV's panel look: dark glass with a hairline edge and an optional colored strip on top,
+/// like a sim's overlay, instead of plain black boxes.
+struct SimPanel: ViewModifier {
+    let k: CGFloat
+    let accent: Color?
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 30 * k)
+            .padding(.vertical, 22 * k)
+            .background(
+                RoundedRectangle(cornerRadius: 16 * k)
+                    .fill(LinearGradient(colors: [Color(white: 0.10).opacity(0.80), Color(white: 0.02).opacity(0.66)],
+                                         startPoint: .top, endPoint: .bottom))
+            )
+            .overlay(RoundedRectangle(cornerRadius: 16 * k).stroke(Color.white.opacity(0.16), lineWidth: 1.5 * k))
+            .overlay(alignment: .top) {
+                if let accent {
+                    accent.frame(height: 6 * k)
+                        .clipShape(RoundedRectangle(cornerRadius: 3 * k))
+                        .padding(.horizontal, 16 * k)
+                }
+            }
+            .shadow(color: .black.opacity(0.35), radius: 12 * k, y: 4 * k)
     }
 }
