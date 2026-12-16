@@ -126,6 +126,7 @@ Expected point counts: at 30fps a 6.5 ft/s putt crosses 22 in in about 0.28 s, s
 
 ## 8. Putter tracking (Phase 3)
 
+- **Build 48 starts without stickers (owner, Dec 16 2026: none on hand):** track the putter's own white alignment line. Its centroid is the putter position (tempo, path); its long axis is perpendicular to the face, so it gives a rough measured face angle. Blur stretches it along the stroke, so the measured face is shown only when the line is sharp enough; the estimated face (below) needs only start line and path. Two tape squares (below) are the upgrade when he has tape; the code takes either.
 - Two bright fluorescent dot stickers on top of the putter head, at the heel and toe ends of the top line. Dots survive motion blur better than ArUco markers.
 - At address, record the dot line's angle as "square" (the golfer can't stick them on perfectly square).
 - Per frame: find both dots, midpoint = putter position, dot line angle minus the square offset = face angle.
