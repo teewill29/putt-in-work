@@ -84,6 +84,8 @@ The owner wants the putting view to work like the putting screens in commercial 
 - Feedback per putt: where it stopped, distance error (long/short), start line error, made/missed if a cup is shown.
 - Session stats: average leave distance, % inside 3 ft, speed consistency (standard deviation), start line dispersion.
 - **Gate drill:** virtual gate a few feet out; shows start line hits.
+- **Built (Dec 16 2026, build 34), after the owner confirmed the numbers against his tape:** "Distance drill on the TV" in the Putt test window opens the green full screen on the TV (in a window when no TV is connected). The Putt test window stays the Mac screen: live feed, numbers, tape entry, plus the drill's controls. Modes: same distance (↑/↓ ±1 ft), ladder 3–30 ft in 3 ft steps, random whole feet 5–25 ft. Green speed: stimp 4–30 in half steps, default 10, and a "Your mat" button (the measured mat speed) for checking the TV against where the real ball stops. Each putt's roll-out speed (TRACKING.md §7) and start line roll on the virtual green with the cup in play (PHYSICS.md §3); the card shows result (holed, or long/short and left/right), ball speed, start line, distance rolled. Session stats as above, spread = standard deviation. The next hole comes up when the next ball is placed (or Return / Page Down / Space). Not built yet: the gate drill, the aim point marker (aim is always the hole), the slow-motion replay, saving sessions.
+- **Mat vs green:** the owner's mat is about stimp 22 (a = 0.25 m/s²); a stimp 10 green is twice as slow, so a putt that rolls 10 ft on the mat rolls about 4.6 ft on the green. Distance on the green = (roll-out speed)² / (2 × the green's rolling resistance).
 
 ### 2. 18 holes, random spots (Phase 2)
 

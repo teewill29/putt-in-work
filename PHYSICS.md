@@ -47,6 +47,7 @@ Each step, check whether the ball's center is inside the cup circle.
 - While the center is over the hole, the ball is falling: no friction or slope force, it moves in a straight line.
 - Track time spent over the hole. The ball is **holed** if it stays over the hole for at least `t_drop = sqrt(2·R_b / g)` ≈ 0.066 s, which means it has dropped about a ball radius before reaching the far edge. It's also holed if it stops over the hole.
 - Otherwise it **lips out** and continues with its velocity (v1). Lip-out deflection is a later refinement.
+- **Built** in `RollSimulator` (Dec 2026, for the Phase 1 distance drill): `simulate(…, cup:)` returns `.holed`. Tests: center at 1.5 m/s drops, 1.8 lips out, a center 1 mm outside the cup never drops, 1 cm inside the edge drops at 0.3 m/s and lips out at 1.2.
 
 Check: a dead-center putt crosses 0.108 m of hole, so the maximum make speed is 0.108 / 0.066 ≈ 1.64 m/s. Off-center putts cross a shorter chord and have a lower limit. That matches the well-known result that firm putts only drop near the center.
 

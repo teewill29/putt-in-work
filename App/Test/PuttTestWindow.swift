@@ -46,6 +46,9 @@ final class PuttTestSession: ObservableObject {
     private var mat: MatCalibration?
     private var nextShot = 1
     private let sessionFolder: URL
+    /// The distance drill listens here: every putt's report, and the tracker's state when it changes.
+    var onShot: ((ShotReport) -> Void)?
+    var onState: ((BallTracker.State) -> Void)?
 
     init?(cameraID: String) {
         guard let device = AVCaptureDevice(uniqueID: cameraID) else { return nil }
@@ -211,10 +214,17 @@ final class PuttTestSession: ObservableObject {
     }
 
     private func update(_ events: [BallTracker.Event], _ snap: PuttTestEngine.Snapshot) {
+        let changed = snapshot?.state != snap.state
         snapshot = snap
         for e in events {
             if case .shot(let report) = e { record(report) }
         }
+        if changed { onState?(snap.state) }
+    }
+
+    /// The mat's own speed: this session's tape fit, else the speed last chosen for the roll-out.
+    var matStimpFt: Double? {
+        speedFit?.stimpFt ?? (UserDefaults.standard.object(forKey: "mat.stimpFt") != nil ? stimpFt : nil)
     }
 
     private func record(_ report: ShotReport) {
@@ -243,6 +253,7 @@ final class PuttTestSession: ObservableObject {
                              file: savedURL), at: 0)
         if report.measurement != nil { restMessage = "" }
         nextShot += 1
+        onShot?(report)
     }
 
     func openShotsFolder() {
@@ -287,6 +298,7 @@ final class PuttTestSession: ObservableObject {
 @MainActor
 final class PuttTestController {
     let session: PuttTestSession
+    let drill = DrillController()
     private var window: NSWindow?
     private var keyMonitor: Any?
     private var closeObserver: NSObjectProtocol?
@@ -312,7 +324,10 @@ final class PuttTestController {
                          styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
         w.title = "Putt test"
         w.isReleasedWhenClosed = false
-        w.contentView = NSHostingView(rootView: PuttTestView(session: session))
+        w.contentView = NSHostingView(rootView: PuttTestView(session: session, drill: drill))
+        let drill = drill
+        session.onShot = { drill.shot($0) }
+        session.onState = { drill.trackerStateChanged($0) }
         closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w,
                                                                queue: .main) { [weak self] _ in
             Task { @MainActor in self?.finish() }
@@ -321,7 +336,7 @@ final class PuttTestController {
         window = w
         NSApp.activate(ignoringOtherApps: true)
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
-            guard let self, e.window === self.window else { return e }
+            guard let self, e.window === self.window || (e.window != nil && e.window === self.drill.window) else { return e }
             return self.handle(e) ? nil : e
         }
         session.start()
@@ -334,14 +349,21 @@ final class PuttTestController {
             return false
         }
         switch Int(e.keyCode) {
-        case 53:  // Esc
-            close()
+        case 53:  // Esc: closes the green if that's where the key went, else the putt test
+            if e.window === drill.window { drill.closeTV() } else { close() }
         case 15, 11:  // R, B (clicker): check for the ball
             session.relearn()
-        case 126:  // Up arrow
-            session.changeStimp(by: 1)
+        case 126:  // Up arrow: the drill's hole farther, or the roll-out green faster
+            if drill.isOpen { drill.changeTarget(byFt: 1) } else { session.changeStimp(by: 1) }
         case 125:  // Down arrow
-            session.changeStimp(by: -1)
+            if drill.isOpen { drill.changeTarget(byFt: -1) } else { session.changeStimp(by: -1) }
+        case 124 where drill.isOpen:  // Right arrow: green faster
+            drill.changeStimp(by: 0.5)
+        case 123 where drill.isOpen:  // Left arrow
+            drill.changeStimp(by: -0.5)
+        case 36, 76, 121, 49:  // Return, Enter, Page Down, Space: next hole
+            guard drill.isOpen else { return false }
+            drill.skip()
         default:
             return false
         }
@@ -356,6 +378,9 @@ final class PuttTestController {
     private func finish() {
         guard !closed else { return }
         closed = true
+        drill.closeTV()
+        session.onShot = nil
+        session.onState = nil
         session.stop()
         if let m = keyMonitor { NSEvent.removeMonitor(m) }
         keyMonitor = nil
@@ -368,6 +393,7 @@ final class PuttTestController {
 
 struct PuttTestView: View {
     @ObservedObject var session: PuttTestSession
+    @ObservedObject var drill: DrillController
     @FocusState private var restFocused: Bool
 
     var body: some View {
@@ -383,6 +409,7 @@ struct PuttTestView: View {
                     .help("Looks at the mat again from scratch. Use it when the ball is down but the app doesn't see it. Keep feet and putter off the band for a second.")
                 Button("Open shots folder") { session.openShotsFolder() }
             }
+            DrillPanel(drill: drill, matStimpFt: session.matStimpFt)
             if let p = session.problem {
                 Text(p).font(.system(size: 17)).foregroundColor(.orange).fixedSize(horizontal: false, vertical: true)
             }

@@ -13,6 +13,8 @@ public struct RollResult: Sendable {
         case stopped
         /// Simulation hit `maxDurationSec` with the ball still moving.
         case timedOut
+        /// The ball dropped into the cup (PHYSICS.md section 3).
+        case holed
     }
 
     public var outcome: Outcome
@@ -31,7 +33,7 @@ public struct RollResult: Sendable {
 /// and second-order otherwise. If friction would reverse the ball within a step, the step
 /// is cut at the moment of zero speed.
 ///
-/// Seams for later phases: cup capture (Phase 2) and walls (Phase 4) hook in per step.
+/// Seam for later phases: walls (Phase 4) hook in per step, next to the cup check.
 public struct RollSimulator: Sendable {
     public var timeStepSec: Double
     public var sampleIntervalSec: Double
@@ -44,11 +46,20 @@ public struct RollSimulator: Sendable {
         self.maxDurationSec = maxDurationSec
     }
 
-    public func simulate(on surface: Surface, from start: Vec2, launchSpeedMps: Double, directionRad: Double) -> RollResult {
-        simulate(on: surface, from: start, initialVelocity: Vec2.unit(angleRad: directionRad) * max(0, launchSpeedMps))
+    public func simulate(on surface: Surface, from start: Vec2, launchSpeedMps: Double, directionRad: Double,
+                         cup: Vec2? = nil) -> RollResult {
+        simulate(on: surface, from: start, initialVelocity: Vec2.unit(angleRad: directionRad) * max(0, launchSpeedMps), cup: cup)
     }
 
-    public func simulate(on surface: Surface, from start: Vec2, initialVelocity: Vec2) -> RollResult {
+    /// Time a ball must spend over the hole to drop about a ball radius: √(2·R_b / g).
+    public static let dropTimeSec = (2 * Ball.radiusM / Physics.gravityMps2).squareRoot()
+
+    /// Rolls the ball until it stops, drops into `cup` (if given) or times out.
+    ///
+    /// Cup (PHYSICS.md section 3): while the ball's center is over the hole there's no friction
+    /// or slope force, it moves straight. It's holed after `dropTimeSec` over the hole, or if it
+    /// stops there; leaving the hole sooner is a lip-out and the roll carries on.
+    public func simulate(on surface: Surface, from start: Vec2, initialVelocity: Vec2, cup: Vec2? = nil) -> RollResult {
         let dt = timeStepSec
         let g = Physics.gravityMps2
         let k = Physics.rollingSlopeFactor
@@ -59,6 +70,9 @@ public struct RollSimulator: Sendable {
         var pathLength = 0.0
         var samples = [RollSample(timeSec: 0, position: p, velocity: v)]
         var nextSampleT = sampleIntervalSec
+        var overHoleSec = 0.0
+
+        func overHole(_ p: Vec2) -> Bool { cup.map { (p - $0).length < Cup.radiusM } ?? false }
 
         func isAtRest(_ p: Vec2, _ v: Vec2) -> Bool {
             guard v.length < Physics.stopSpeedMps else { return false }
@@ -66,6 +80,24 @@ public struct RollSimulator: Sendable {
         }
 
         while t < maxDurationSec {
+            if overHole(p) {
+                // Falling: straight line, no forces, until it drops or crosses the far edge.
+                if overHoleSec >= Self.dropTimeSec || v.length < Physics.stopSpeedMps {
+                    samples.append(RollSample(timeSec: t, position: p, velocity: v))
+                    return RollResult(outcome: .holed, finalPosition: p, durationSec: t, pathLengthM: pathLength, samples: samples)
+                }
+                let dp = v * dt
+                p += dp
+                pathLength += dp.length
+                t += dt
+                overHoleSec += dt
+                if t >= nextSampleT {
+                    samples.append(RollSample(timeSec: t, position: p, velocity: v))
+                    nextSampleT += sampleIntervalSec
+                }
+                continue
+            }
+            overHoleSec = 0
             if isAtRest(p, v) {
                 samples.append(RollSample(timeSec: t, position: p, velocity: .zero))
                 return RollResult(outcome: .stopped, finalPosition: p, durationSec: t, pathLengthM: pathLength, samples: samples)
