@@ -41,25 +41,14 @@ enum SnapshotRunner {
         r.place(ball: .zero, cup: Vec2(thirty, 0), aim: Vec2(thirty, 0))
         save("climb-30ft")
 
-        // Course select (TV screen with its SwiftUI layer composited over the aerial), hole 1 of each course.
-        for (ci, entry) in PlayController.courses.enumerated() {
-            guard let data = try? Data(contentsOf: entry.url), let course = try? Course.decoded(data),
-                  let h = course.holes.first else { continue }
-            let g = course.green(for: h)
-            let cup = g.cups[h.cupIndex]
-            r.load(green: g, id: "select-\(ci)")
-            r.showOverview(ball: h.start, cup: cup)
-            let model = CourseSelectModel.make(course: course, names: PlayController.courses.map(\.name), index: ci, hole: 0,
-                                               stimpFt: 10, gimmeFt: 2,
-                                               ballPoint: r.overviewScreenPoint(of: h.start, aspect: 16.0 / 9.0),
-                                               cupPoint: r.overviewScreenPoint(of: cup, aspect: 16.0 / 9.0), loading: false)
-            let name = "select-\(entry.name.lowercased())"
+        /// The green as it is now with a SwiftUI TV screen over it, as a JPEG.
+        func composite(_ name: String, _ view: AnyView) {
             let (scene, how) = r.snapshot(size: CGSize(width: 1920, height: 1080))
-            let renderer = ImageRenderer(content: CourseSelectView(model: model).frame(width: 1920, height: 1080))
+            let renderer = ImageRenderer(content: view.frame(width: 1920, height: 1080))
             renderer.scale = 1
             guard let scene, let overlay = renderer.nsImage else {
                 log.append("\(name): failed (\(how), overlay \(renderer.nsImage == nil ? "missing" : "ok"))")
-                continue
+                return
             }
             let out = NSImage(size: NSSize(width: 1920, height: 1080))
             out.lockFocus()
@@ -71,6 +60,89 @@ enum SnapshotRunner {
                 try? jpg.write(to: dir.appendingPathComponent(name + ".jpg"))
                 log.append("\(name): ok (\(how))")
             }
+        }
+
+        // Course select (TV screen with its SwiftUI layer composited over the aerial), hole 1 of each course.
+        for (ci, entry) in PlayController.courses.enumerated() {
+            guard let data = try? Data(contentsOf: entry.url), let course = try? Course.decoded(data),
+                  let h = course.holes.first else { continue }
+            let g = course.green(for: h)
+            let cup = g.cups[h.cupIndex]
+            r.load(green: g, id: "select-\(ci)")
+            r.showOverview(ball: h.start, cup: cup)
+            let model = CourseSelectModel.make(course: course, names: PlayController.courses.map(\.name), index: ci, hole: 0,
+                                               stimpFt: 10, gimmeFt: 2,
+                                               ballPoint: r.screenPoint(of: h.start, aspect: 16.0 / 9.0),
+                                               cupPoint: r.screenPoint(of: cup, aspect: 16.0 / 9.0), loading: false)
+            composite("select-\(entry.name.lowercased())", AnyView(CourseSelectView(model: model)))
+        }
+
+        // Main menu, in-play screen, scorecard (mid-round, final, statistics) and numbers, over Ridge,
+        // from a scripted round: each putt is the solved read hit a little firm or soft.
+        if let entry = PlayController.courses.first, let data = try? Data(contentsOf: entry.url),
+           var course = try? Course.decoded(data), let h0 = course.holes.first {
+            course.stimpFt = 10
+            let names = PlayController.courses.map(\.name)
+            let g0 = course.green(for: h0)
+            r.zoneRadiusM = nil
+            r.load(green: g0, id: "menu")
+            r.showOverview(ball: h0.start, cup: g0.cups[h0.cupIndex])
+            composite("screen-menu", AnyView(MainMenuView(m: MainMenuModel(selected: 0, matCheckedAt: nil, launchedAt: Date(),
+                                                                          roundInProgress: nil, courseNames: names))))
+            composite("screen-menu-setup", AnyView(MainMenuView(m: MainMenuModel(selected: 3, matCheckedAt: Date(),
+                                                                                launchedAt: Date().addingTimeInterval(-600),
+                                                                                roundInProgress: "Ridge · thru 5", courseNames: names))))
+            var round = Round(course: course)
+            round.gimmeM = Units.meters(fromFeet: 2)
+            let factors: [Double] = [0.97, 1.2, 0.8, 1.0, 1.08, 0.7, 1.0, 1.3, 0.95, 0.9, 1.0, 0.85]
+            var shot = 0
+            var lastHeadline = ""
+            func putt() {
+                let read = ReadSolver.solve(green: round.green, ball: round.ball, cup: round.cup)
+                let f = factors[shot % factors.count]
+                shot += 1
+                let dir: Double = read?.directionRad ?? round.aimRad
+                round.aimPoint = round.ball + Vec2.unit(angleRad: dir)
+                let v: Double = (read?.launchSpeedMps ?? 1.0) * f
+                if let p = round.play(rollOutSpeedMps: v, launchSpeedMps: v * 1.25, startLineRad: 0) {
+                    lastHeadline = p.holed ? "Holed!" : (p.gimme ? "Gimme" : PlayController.lengthText(p.leaveM) + " away")
+                }
+            }
+            func finishHole() { while !round.holeDone { putt() } }
+            for _ in 0..<5 { finishHole(); round.nextHole() }
+            finishHole()  // hole 6 done: the scorecard pops up
+            let distances = course.firstPuttDistancesM()
+            func card(stats: Bool) -> AnyView {
+                AnyView(ScorecardView(s: ScorecardScreen(card: Scorecard(round: round, distancesM: distances),
+                                                         courseName: course.name, stimpFt: 10, gimmeFt: 2, maxStrokes: round.maxStrokes,
+                                                         finished: round.isFinished, holeDone: round.holeDone,
+                                                         headline: round.isFinished ? "" : lastHeadline, headlineColor: .green,
+                                                         summary: RoundSummary(round: round), statsTab: stats)))
+            }
+            r.load(green: round.green, id: "round-6")
+            r.place(ball: round.ball, cup: round.cup, aim: round.cup)
+            composite("screen-scorecard-thru6", card(stats: false))
+            round.nextHole()
+            putt()  // hole 7, first putt: the in-play screen shows it
+            r.zoneRadiusM = round.gimmeM
+            r.load(green: round.green, id: "round-7")
+            r.slopeGridVisible = true
+            r.place(ball: round.ball, cup: round.cup, aim: round.aimPoint)
+            let map = SlopeMap.make(green: round.green, ball: round.ball, cup: round.cup)
+            let hud = RoundHUDModel.make(round: round, map: map, image: SlopeMapImage.make(map),
+                                         pinPoint: r.screenPoint(of: round.cup, aspect: 16.0 / 9.0), rolling: false,
+                                         lastHeadline: lastHeadline, showHeadline: !round.holeDone, status: "Ready",
+                                         statusColor: .green, notice: nil, gridOn: true, soundOn: true)
+            composite("screen-play", AnyView(RoundHUD(m: hud)))
+            let history = round.putts.map(ShotNumbers.init(green:))
+            composite("screen-numbers", AnyView(NumbersView(m: NumbersModel(history: history, title: course.name + " · hole 7"))))
+            finishHole()
+            while !round.isFinished { round.nextHole(); finishHole() }
+            composite("screen-scorecard-final", card(stats: false))
+            composite("screen-statistics", card(stats: true))
+            let sum = RoundSummary(round: round)
+            log.append(String(format: "scripted round: %d putts, %+d, SG %+.1f, 3-putts %d", sum.strokes, round.toPar,
+                              sum.strokesGained, sum.threePutts))
         }
 
         // Every hole of every saved course: the player's view (grid on, 2 ft gimme ring) and from above.

@@ -98,6 +98,13 @@ The owner wants the putting view to work like the putting screens in commercial 
 
 **Owner feedback on build 44 (Dec 16 2026):** keep the moving dashes (build 44's static arrows are out): the dash speed shows how hard it breaks, so each steepness band now flows at its own speed (0.16 m/s at 0.5 % up to 0.70 m/s at 5 %). The scorecard pops up after every hole (holed, gimme or picked up), not only at the end; its look will follow the owner's design references. A gimme reads as the score it makes, e.g. "Bogey (gimme)", not "Picked up". Mat setup warns when the solved camera height jumps more than 15 % from the last setup (a zoomed Continuity Camera picture would make every distance wrong; quitting and reopening the app fixed it).
 
+**TV design overhaul (owner's references, Dec 16 2026; see docs/DESIGN.md):**
+- The TV opens on a main menu: Play, Practice, Read and Setup. Setup re-sets the mat marks: it closes the putt test camera, opens Mat setup, then reopens.
+- Course select, the in-play layout, the scorecard after every hole with its own Statistics tab, and a numbers screen, all after the owner's references.
+- Strokes gained shows only on the Statistics tab, never on the end-of-round scorecard.
+- Everything on the TV is clickable as well as keyed.
+- Random courses now keep the greens they build, so starting and playing a hole doesn't build each green twice.
+
 ### 2. 18 holes, random spots (Phase 2)
 
 - A course is 18 greens. Each hole places the ball at a random spot within a distance band (e.g. 8–45 ft, configurable).

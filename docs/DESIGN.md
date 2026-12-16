@@ -13,24 +13,55 @@ branding.
   actions. White for values, white at 70–75 % for labels.
 - Pills and capsules for chips, pickers and the hole selector. SF Symbols for icons.
 - Everything scales from 1080p (`k = height / 1080`).
-- Every action has a key (clicker: ←/→, ↑/↓, Return, B).
+- Every action has a key (clicker: ←/→, ↑/↓, Return, B, Page Up) **and is clickable with the mouse on
+  the TV** (owner: "I should be able to click around and click on anything"). Clickable views use
+  `.tvTap` / `.tvClickArea` (`App/Play/TVClickable.swift`), which also stops that click from aiming.
 
 ## Screens
 
-1. **Main menu** (`main-menu.png`): full-bleed scene behind, a big section title and one-line
-   subtitle top left, a row of large picture cards along the bottom. Our cards: **Play** (18 holes),
-   **Practice** (distance drill and ladder), **Read** (read trainer), **Setup** (camera and mat marks:
-   the owner re-clicks the marks on every launch, so Setup is a first-class card that shows whether
-   today's marks are done). Card pictures are rendered from our own scenes. ←/→ picks, Return opens.
-2. **Course select** (`course-select.jpg`): the hole from the air; course name big top left with
-   chips; a "conditions" card (stimp, gimme, par, longest putt); a "read tip" card with a lime glow;
-   pin and ball marked on the green with a dotted line and the distance; a callout card next to the
-   pin (par, distance, elevation, plays like); hole capsule bottom center (‹ par | hole | putt ›);
-   course pills bottom left; "Start round" bottom right. **Built (local, not pushed yet).**
-3. **Replay and numbers** (`replay-numbers.png`): after a putt, a big panel: a row of headline tiles
-   (value, session average, ± spread), then three diagram tiles, then the slow-motion replay of the
-   camera clip with a scrubber, and buttons on the right (History, Retry, Settings, Continue with a
-   countdown). Putting version: tiles for ball speed, start line, distance rolled vs. needed, leave;
-   diagrams for start line vs. aim (top view), speed/roll-out, and read (feel vs. plays like); the
-   replay is the overhead camera clip of the stroke.
-4. **Scorecard** (pops up after every hole): references still to come.
+1. **Main menu** (`main-menu.png`) — `MainMenuView`. The course from the air behind a big title
+   for the highlighted card, with a row of four cards:
+   - **Play** (18 holes).
+   - **Practice** (drill and ladders).
+   - **Read** (read trainer).
+   - **Setup** (mat marks). The owner re-clicks the marks every launch, so this card shows whether
+     that's done since the app opened. Clicking it closes the putt test camera, opens Mat setup
+     with the saved layout, then reopens the putt test and the TV.
+
+   The top bar has Close, our wordmark and the marks status. Keys: ←/→ and Return. Esc goes back
+   to the menu; Esc on the menu closes the TV.
+2. **Course select** (`course-select.jpg`) — `CourseSelectView`.
+   - The hole from the air.
+   - Left column: the course name, a conditions card and a read-tip card.
+   - The pin and ball marked, with the distance and a callout.
+   - Bottom: the hole capsule, the course pills and Start. All clickable.
+3. **In play** (`in-play-hud.jpg`) — `RoundHUD`. Instead of the reference's hole map, a **slope
+   heat map** of the green, turned so the putt runs up.
+   - Top left: a toolbar (Menu, Card, Numbers, Replay, Grid, Sound, Pick up).
+   - Left: the **last putt** in tiles: ball speed, start line, rolled, leave, long/short,
+     left/right, putt length, roll speed.
+   - Top center: stimp and gimme.
+   - Top right: the hole badge.
+   - Right: **this putt** in tiles: distance, plays like, elevation, aim, putt number.
+   - A distance marker over the pin.
+   - Bottom right: the heat map, with the ball, cup, aim line, this hole's putt paths, and the
+     slope under the ball (up/down, L→R) underneath.
+   - Bottom center: the score chip, the tracker status and clickable aim chevrons.
+
+   Drill and read keep their old layout for now, with the same toolbar.
+4. **Scorecard** (`scorecard.jpg`) — `ScorecardView`. Pops up after every hole and at the end.
+   - Dark header: course, then Scorecard | Statistics tabs, then Next hole or Play again, then ✕.
+   - White table: HOLE / PAR / FEET (first putt) / PUTTS, with OUT, IN and TOT columns.
+   - Marks: a red circle under par (double circle for eagle), a dark square over par (double square
+     for double bogey or worse), a lime dot for a gimme, PU for a pick-up.
+   - Round settings strip at the bottom.
+   - **Strokes gained, 3-putts and make % by distance are only on the Statistics tab** (owner: not
+     on the scorecard at the end of the round). Keys: S or Page Up opens the card, then toggles
+     Statistics.
+5. **Numbers** (`replay-numbers.png`) — `NumbersView`, opened from the toolbar or with N.
+   - Tiles: the last putt plus the session's AVG and ± spread, for ball speed, start line,
+     long/short, leave, roll speed and made.
+   - Three diagrams: start lines fanned from the ball, long/short per putt with a ±3 ft band, and
+     where putts finished around the cup.
+   - Buttons: Replay (the last roll on the green at half speed), Scorecard, Continue.
+   - The camera clip replay of the stroke comes later: it needs frames kept from the putt test.

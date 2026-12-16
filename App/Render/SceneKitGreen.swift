@@ -419,8 +419,8 @@ final class SceneKitGreen: GreenRenderer {
     /// Where a green point shows on screen in the overview, as fractions of the view (0,0 top left),
     /// for the SwiftUI markers. Worked out from the camera directly (no render needed), with the
     /// camera's 40° vertical field of view and the given width / height.
-    func overviewScreenPoint(of p: Vec2, aspect: Double) -> CGPoint? {
-        guard overview else { return nil }
+    func screenPoint(of p: Vec2, aspect: Double) -> CGPoint? {
+        guard cameraPlaced else { return nil }
         let world = SIMD3<Double>(-p.y, hAt(p) + Ball.radiusM, -p.x)
         let f = simd_normalize(overviewTarget - overviewEye)
         let r = simd_normalize(simd_cross(f, SIMD3<Double>(0, 1, 0)))
@@ -455,6 +455,9 @@ final class SceneKitGreen: GreenRenderer {
         camera.position = SCNVector3(CGFloat(-eye.y), CGFloat(eyeH), CGFloat(-eye.x))
         let ahead = eye + u * 10
         let lookH = eyeH - 10 * tan(10 * Double.pi / 180)
+        // Where the camera ends up (it glides there): for markers drawn over the picture.
+        overviewEye = SIMD3(-eye.y, eyeH, -eye.x)
+        overviewTarget = SIMD3(-ahead.y, lookH, -ahead.x)
         camera.look(at: SCNVector3(CGFloat(-ahead.y), CGFloat(lookH), CGFloat(-ahead.x)),
                     up: SCNVector3(0, 1, 0), localFront: SCNVector3(0, 0, -1))
     }

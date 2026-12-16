@@ -24,7 +24,7 @@ struct CourseSelectModel {
     var loading: Bool
 
     /// Builds the model for a saved course and one of its holes.
-    static func make(course: Course?, names: [String], index: Int, hole: Int, stimpFt: Double, gimmeFt: Double,
+    @MainActor static func make(course: Course?, names: [String], index: Int, hole: Int, stimpFt: Double, gimmeFt: Double,
                      ballPoint: CGPoint?, cupPoint: CGPoint?, loading: Bool) -> CourseSelectModel {
         let name: String = index < names.count ? names[index] : "Random course"
         var m = CourseSelectModel(courseNames: names, courseIndex: index, name: name, holeCount: 18, parTotal: nil,
@@ -65,10 +65,23 @@ struct CourseSelectModel {
     }
 }
 
+struct CourseSelectActions {
+    var pickCourse: (Int) -> Void
+    var hole: (_ left: Bool) -> Void
+    var start: () -> Void
+    var menu: () -> Void
+}
+
 /// Course select on the TV, after the owner's reference: aerial of the hole, dark glass cards
 /// with a lime accent, pin and ball marked with the distance, a hole capsule at the bottom.
 struct CourseSelectView: View {
     let model: CourseSelectModel
+    var actions: CourseSelectActions?
+
+    private func act(_ f: @escaping (CourseSelectActions) -> Void) -> (() -> Void)? {
+        guard let a = actions else { return nil }
+        return { f(a) }
+    }
     static let lime = Color(red: 0.78, green: 0.95, blue: 0.22)
 
     var body: some View {
@@ -110,6 +123,7 @@ struct CourseSelectView: View {
     private func header(_ k: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 12 * k) {
             HStack(spacing: 10 * k) {
+                chip("‹ Menu", fill: Color.white.opacity(0.14), text: .white, k).tvTap(act { $0.menu() })
                 chip("Course select", fill: Self.lime, text: .black, k)
                 chip(model.loading ? "LOADING" : "\(model.holeCount) HOLES", fill: Color.white.opacity(0.14), text: .white, k)
             }
@@ -235,7 +249,7 @@ struct CourseSelectView: View {
 
     private func holeCapsule(_ k: CGFloat) -> some View {
         HStack(spacing: 14 * k) {
-            roundButton("chevron.left", k)
+            roundButton("chevron.left", k).tvTap(act { $0.hole(true) })
             HStack(spacing: 26 * k) {
                 capsuleStat(model.par.map { "\($0)" } ?? "—", "Par", k)
                 VStack(spacing: 0) {
@@ -251,7 +265,7 @@ struct CourseSelectView: View {
             .padding(.vertical, 6 * k)
             .background(Capsule().fill(Color.black.opacity(0.45)))
             .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth: 1.5 * k))
-            roundButton("chevron.right", k)
+            roundButton("chevron.right", k).tvTap(act { $0.hole(false) })
         }
     }
 
@@ -281,6 +295,7 @@ struct CourseSelectView: View {
                     .padding(.horizontal, 20 * k)
                     .padding(.vertical, 12 * k)
                     .background(Capsule().fill(selected ? Self.lime : Color.clear))
+                    .tvTap(act { $0.pickCourse(i) })
             }
         }
         .padding(6 * k)
@@ -290,7 +305,7 @@ struct CourseSelectView: View {
 
     private func startButton(_ k: CGFloat) -> some View {
         VStack(alignment: .trailing, spacing: 8 * k) {
-            Text("←/→ hole · ↑/↓ course").font(.system(size: 18 * k, weight: .medium)).opacity(0.7)
+            Text("Click, or ←/→ hole · ↑/↓ course").font(.system(size: 18 * k, weight: .medium)).opacity(0.7)
             HStack(spacing: 12 * k) {
                 Text("Start round").font(.system(size: 26 * k, weight: .semibold))
                 Image(systemName: "return").font(.system(size: 22 * k, weight: .bold))
@@ -299,6 +314,7 @@ struct CourseSelectView: View {
             .padding(.horizontal, 30 * k)
             .padding(.vertical, 18 * k)
             .background(Capsule().fill(Self.lime))
+            .tvTap(act { $0.start() })
         }
     }
 

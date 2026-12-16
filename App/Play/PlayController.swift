@@ -74,6 +74,35 @@ final class PlayController: ObservableObject {
     private var quizCourses: [Course]?
     private var quizRng = SplitMix64(seed: UInt64(Date().timeIntervalSince1970))
     private var clickTarget: ClickTarget?
+    /// Clickable areas of the TV overlay (top-left origin): clicks there don't aim.
+    var hudClickRects: [CGRect] = []
+
+    // MARK: TV screens (owner's design references, docs/DESIGN.md)
+
+    /// Main menu: Play, Practice, Read, Setup.
+    @Published private(set) var menuOpen = false
+    @Published private(set) var menuIndex = 0
+    /// The scorecard pops up after every hole; also opened from the toolbar or with S.
+    @Published var scorecardOpen = false
+    /// Statistics tab of the scorecard (strokes gained, 3-putts…): never shown unless asked for.
+    @Published var statsTab = false
+    /// Shot numbers screen: last putt's tiles with the session's average and spread.
+    @Published var numbersOpen = false
+    /// First-putt distance of every hole of the round (for the scorecard).
+    @Published private(set) var holeDistancesM: [Double] = []
+    /// The cup on screen (fractions of the view, 0,0 top left) for the distance marker over the pin.
+    @Published private(set) var pinPoint: CGPoint?
+    /// Slope heat map of the hole being played, turned so the putt runs up.
+    @Published private(set) var slopeMap: SlopeMap?
+    @Published private(set) var slopeImage: CGImage?
+    /// When the mat's marks were last set or checked (Setup card).
+    @Published private(set) var matCheckedAt: Date?
+    /// Set by the putt test: closes the camera here and opens Mat setup (Setup card).
+    var onSetup: (() -> Void)?
+    /// Set by the putt test: when the mat marks were last set.
+    var setupStatus: (() -> Date?)?
+    /// App start: marks set since then count as today's check.
+    static let launchedAt = Date()
 
     /// Saved courses shipped in the app (App/Courses/*.json), in file-name order.
     static let courses: [(name: String, url: URL)] = {
@@ -138,7 +167,7 @@ final class PlayController: ObservableObject {
         r.view.frame = container.bounds
         r.view.autoresizingMask = [.width, .height]
         container.addSubview(r.view)
-        let hud = NSHostingView(rootView: TVHUD(play: self))
+        let hud = TVHostingView(rootView: TVHUD(play: self))
         hud.frame = container.bounds
         hud.autoresizingMask = [.width, .height]
         container.addSubview(hud)
@@ -146,18 +175,23 @@ final class PlayController: ObservableObject {
             guard let container else { return }
             self?.clicked(atContainerPoint: p, in: container)
         }
-        container.addGestureRecognizer(NSClickGestureRecognizer(target: target, action: #selector(ClickTarget.fire(_:))))
+        let click = NSClickGestureRecognizer(target: target, action: #selector(ClickTarget.fire(_:)))
+        click.delaysPrimaryMouseButtonEvents = false  // buttons on the TV get their clicks too
+        container.addGestureRecognizer(click)
         clickTarget = target
         w.contentView = container
         w.orderFront(nil)
         window = w
         isOpen = true
         SoundBoard.shared.start()
-        if modeChoice.isRound, round == nil { enterCourseSelect() } else if modeChoice == .read, readPutt == nil { nextReadPutt() } else { showCurrent() }
+        openMenu()
     }
 
     /// Click to aim: a click on the green on the TV puts the aim marker there (round only).
     private func clicked(atContainerPoint p: CGPoint, in container: NSView) {
+        // A click on a TV button is only that button's.
+        let top = CGPoint(x: p.x, y: container.bounds.height - p.y)
+        if hudClickRects.contains(where: { $0.contains(top) }) { return }
         if modeChoice == .read {
             guard !rolling, readPutt != nil, readAnswer == nil, let rend = renderer else { return }
             let local = rend.view.convert(p, from: container)
@@ -205,7 +239,8 @@ final class PlayController: ObservableObject {
     }
 
     func shot(_ report: ShotReport) {
-        guard isOpen, let rend = renderer, preparing == nil else { return }
+        guard isOpen, !menuOpen, let rend = renderer, preparing == nil else { return }
+        numbersOpen = false
         guard let m = report.measurement else {
             rejection = report.rejection ?? "Re-hit: that putt couldn't be read."
             return
@@ -245,6 +280,10 @@ final class PlayController: ObservableObject {
                 self.rolling = false
                 self.lastGreenPutt = p
                 self.lastGreenHeadline = headline
+                if self.round?.holeDone == true {
+                    self.scorecardOpen = true
+                    self.statsTab = false
+                }
                 self.nextPuttIfPending()
             }
             return
@@ -285,6 +324,8 @@ final class PlayController: ObservableObject {
     /// Return / Page Down: next hole (drill: next target; round: next hole once this one is done).
     func skip() {
         guard !rolling, preparing == nil else { return }
+        if menuOpen { pickMenu(menuIndex); return }
+        if numbersOpen { numbersOpen = false; return }
         if modeChoice == .read {
             if readPutt == nil || readAnswer != nil { nextReadPutt() } else { revealRead() }
             return
@@ -310,6 +351,7 @@ final class PlayController: ObservableObject {
     }
 
     func changeTarget(byFt d: Double) {
+        if menuOpen { return }
         if selecting {
             // ↑/↓ on course select: the next or previous course (the last entry is a new random one).
             let n = Self.courses.count + 1
@@ -343,6 +385,10 @@ final class PlayController: ObservableObject {
 
     /// ←/→: in a round, aim half a cup left or right; in the drill, green speed.
     func arrow(left: Bool) {
+        if menuOpen {
+            menuIndex = (menuIndex + (left ? MenuItem.allCases.count - 1 : 1)) % MenuItem.allCases.count
+            return
+        }
         if selecting {
             let n = selectedCourse?.holes.count ?? 18
             previewHole = (previewHole + (left ? n - 1 : 1)) % n
@@ -394,6 +440,8 @@ final class PlayController: ObservableObject {
     func openSessionsFolder() { SessionStore.openFolder() }
 
     private func applyMode() {
+        menuOpen = false
+        numbersOpen = false
         climbCleared = nil
         rejection = nil
         switch modeChoice {
@@ -420,6 +468,11 @@ final class PlayController: ObservableObject {
 
     /// The round's opening screen (owner's reference): the course from the air, hole by hole.
     func enterCourseSelect() {
+        menuOpen = false
+        scorecardOpen = false
+        statsTab = false
+        numbersOpen = false
+        holeDistancesM = []
         round = nil
         summary = nil
         lastGreenPutt = nil
@@ -434,6 +487,12 @@ final class PlayController: ObservableObject {
     var selectedCourse: Course? {
         guard let all = savedCourses, courseIndex < all.count else { return nil }
         return all[courseIndex]
+    }
+
+    /// Course select: a course pill clicked.
+    func selectCourse(_ i: Int) {
+        guard selecting, i >= 0, i <= Self.courses.count else { return }
+        courseIndexQuietly(i)
     }
 
     /// Changes the course from course select without leaving it.
@@ -456,7 +515,7 @@ final class PlayController: ObservableObject {
             guard let self else { return }
             self.loadingCourses = false
             self.savedCourses = loaded.count == files.count ? loaded : nil
-            if self.selecting { self.showCurrent() }
+            if self.selecting || self.menuOpen { self.showCurrent() }
         }
     }
 
@@ -480,7 +539,7 @@ final class PlayController: ObservableObject {
         lastGreenPutt = nil
         summary = nil
         Task { [weak self] in
-            let r: Round? = await Task.detached(priority: .userInitiated) { () -> Round? in
+            let built: (Round, [Double])? = await Task.detached(priority: .userInitiated) { () -> (Round, [Double])? in
                 var course: Course
                 if let preloaded {
                     course = preloaded
@@ -493,16 +552,17 @@ final class PlayController: ObservableObject {
                 course.stimpFt = stimp
                 var round = Round(course: course)
                 round.gimmeM = gimme
-                return round
+                return (round, course.firstPuttDistancesM())
             }.value
             guard let self else { return }
             self.preparing = nil
-            guard let r else {
+            guard let (r, distances) = built else {
                 self.rejection = "Couldn't load that course."
                 return
             }
             self.selecting = false
             self.selectMarkers = nil
+            self.holeDistancesM = distances
             self.round = r
             self.showCurrent()
         }
@@ -510,6 +570,8 @@ final class PlayController: ObservableObject {
 
     private func nextRoundHole() {
         guard let r0 = round, preparing == nil else { return }
+        scorecardOpen = false
+        statsTab = false
         preparing = "Next green…"
         Task { [weak self] in
             let r = await Task.detached(priority: .userInitiated) { var r = r0; r.nextHole(); return r }.value
@@ -598,6 +660,20 @@ final class PlayController: ObservableObject {
     private func showCurrent() {
         resetPending = false
         guard let rend = renderer else { holeTargetM = drill.currentTargetM; return }
+        pinPoint = nil
+        if menuOpen {
+            // Behind the menu: the first hole of the first course from the air.
+            rend.zoneRadiusM = nil
+            if let c = savedCourses?.first, let h = c.holes.first {
+                let g = c.green(for: h)
+                rend.load(green: g, id: "course-\(c.name)-\(c.seed)-0")
+                rend.showOverview(ball: h.start, cup: g.cups[h.cupIndex])
+            } else {
+                rend.load(green: Self.practiceGreen, id: "practice")
+                rend.showOverview(ball: .zero, cup: Vec2(Units.meters(fromFeet: 20), 0))
+            }
+            return
+        }
         if modeChoice.isRound, selecting {
             rend.zoneRadiusM = nil
             guard let c = selectedCourse, previewHole < c.holes.count else {
@@ -615,9 +691,8 @@ final class PlayController: ObservableObject {
             // Same id the round uses, so starting on hole 1 doesn't rebuild the green.
             rend.load(green: g, id: "course-\(course.name)-\(course.seed)-\(previewHole)")
             rend.showOverview(ball: h.start, cup: cup)
-            let size = rend.view.bounds.size
-            let aspect: Double = size.height > 0 ? Double(size.width / size.height) : 16.0 / 9.0
-            if let b = rend.overviewScreenPoint(of: h.start, aspect: aspect), let cp = rend.overviewScreenPoint(of: cup, aspect: aspect) {
+            let aspect = viewAspect
+            if let b = rend.screenPoint(of: h.start, aspect: aspect), let cp = rend.screenPoint(of: cup, aspect: aspect) {
                 selectMarkers = (b, cp)
             } else {
                 selectMarkers = nil
@@ -636,12 +711,117 @@ final class PlayController: ObservableObject {
             rend.zoneRadiusM = r.gimmeM > 0 ? r.gimmeM : nil
             rend.load(green: r.green, id: "course-\(r.course.name)-\(r.course.seed)-\(r.holeIndex)")
             rend.place(ball: r.ball, cup: r.cup, aim: r.aimPoint)
+            pinPoint = rend.screenPoint(of: r.cup, aspect: viewAspect)
+            let map = SlopeMap.make(green: r.green, ball: r.ball, cup: r.cup)
+            slopeMap = map
+            slopeImage = SlopeMapImage.make(map)
         } else {
             holeTargetM = drill.currentTargetM
             rend.load(green: Self.practiceGreen, id: "practice")
             let cup = Vec2(drill.currentTargetM, 0)
             rend.zoneRadiusM = drill.climbRung != nil ? DistanceDrill.climbZoneM(forDistanceM: drill.currentTargetM) : nil
             rend.place(ball: .zero, cup: cup, aim: cup)
+        }
+    }
+
+    private var viewAspect: Double {
+        let size = renderer?.view.bounds.size ?? .zero
+        return size.height > 0 ? Double(size.width / size.height) : 16.0 / 9.0
+    }
+
+    // MARK: Main menu, scorecard, numbers (owner's references)
+
+    enum MenuItem: Int, CaseIterable, Identifiable {
+        case play, practice, read, setup
+        var id: Int { rawValue }
+    }
+
+    func openMenu() {
+        guard !rolling else { return }
+        menuOpen = true
+        scorecardOpen = false
+        numbersOpen = false
+        matCheckedAt = setupStatus?() ?? matCheckedAt
+        loadSavedCoursesIfNeeded()
+        showCurrent()
+    }
+
+    func pickMenu(_ i: Int) {
+        guard let item = MenuItem(rawValue: i), preparing == nil else { return }
+        menuIndex = i
+        if item == .setup {
+            if let go = onSetup { go() } else { rejection = "Open the putt test first: Setup needs its camera." }
+            return
+        }
+        menuOpen = false
+        switch item {
+        case .play:
+            if modeChoice != .round { modeChoice = .round } else if round == nil || round?.isFinished == true { enterCourseSelect() } else { showCurrent() }
+        case .practice:
+            if modeChoice.isGreen { modeChoice = .fixed } else { showCurrent() }
+        case .read:
+            if modeChoice != .read { modeChoice = .read } else if readPutt == nil { nextReadPutt() } else { showCurrent() }
+        case .setup:
+            break
+        }
+    }
+
+    /// S / Page Up / the toolbar: the scorecard, then its Statistics tab.
+    func scorecardKey() {
+        guard modeChoice.isRound, round != nil, !menuOpen else { return }
+        if !scorecardOpen { scorecardOpen = true; statsTab = false } else { statsTab.toggle() }
+    }
+
+    /// Play again from the scorecard at the end: back to course select with the same course picked.
+    func playAgain() {
+        guard !rolling, preparing == nil else { return }
+        enterCourseSelect()
+    }
+
+    /// The round's card as the TV shows it.
+    var scorecardModel: Scorecard? {
+        guard let r = round else { return nil }
+        return Scorecard(round: r, distancesM: holeDistancesM)
+    }
+
+    /// Strokes gained, 3-putts, make % by distance over the holes finished so far.
+    var liveSummary: RoundSummary? {
+        if let s = summary { return s }
+        guard let r = round, !r.scorecard.isEmpty else { return nil }
+        return RoundSummary(round: r)
+    }
+
+    /// Every putt of this round, or of this drill session, oldest first.
+    var shotHistory: [ShotNumbers] {
+        if modeChoice.isRound { return round?.putts.map(ShotNumbers.init(green:)) ?? [] }
+        if modeChoice == .read { return [] }
+        return drill.putts.map(ShotNumbers.init(drill:))
+    }
+
+    /// Replays the last roll on the green at half speed, then puts things back.
+    func replayLast() {
+        guard !rolling, preparing == nil, let rend = renderer else { return }
+        var roll: RollResult
+        if modeChoice.isRound, let p = round?.putts.last {
+            roll = p.roll
+            rend.place(ball: p.from, cup: p.cup, aim: p.cup)
+        } else if !modeChoice.isGreen, let p = drill.putts.last {
+            roll = p.roll
+            rend.place(ball: .zero, cup: Vec2(p.targetM, 0), aim: Vec2(p.targetM, 0))
+        } else { return }
+        roll.samples = roll.samples.map { var s = $0; s.timeSec *= 2; return s }
+        roll.durationSec *= 2
+        numbersOpen = false
+        rolling = true
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 700_000_000)  // let the camera settle behind the ball
+            guard let self, let rend = self.renderer else { return }
+            SoundBoard.shared.roll(roll)
+            rend.play(roll) { [weak self] in
+                guard let self else { return }
+                self.rolling = false
+                self.showCurrent()
+            }
         }
     }
 

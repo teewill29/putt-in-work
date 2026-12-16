@@ -22,6 +22,6 @@ protocol GreenRenderer: AnyObject {
     func greenPoint(atViewPoint viewPoint: CGPoint) -> Vec2?
     /// Course select: the hole from the air, pin and ball in view (grid hidden until the next `place`).
     func showOverview(ball: Vec2, cup: Vec2)
-    /// A green point's place on screen in the overview, as fractions of the view (0,0 = top left).
-    func overviewScreenPoint(of p: Vec2, aspect: Double) -> CGPoint?
+    /// A green point's place on screen once the camera settles (overview or play view), as fractions of the view (0,0 = top left).
+    func screenPoint(of p: Vec2, aspect: Double) -> CGPoint?
 }

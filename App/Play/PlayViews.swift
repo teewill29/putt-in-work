@@ -6,8 +6,26 @@ struct TVHUD: View {
     @ObservedObject var play: PlayController
 
     var body: some View {
-        if let m = play.courseSelect {
-            CourseSelectView(model: m)
+        ZStack {
+            screen
+            if let n = play.numbers { NumbersView(m: n, actions: play.numbersActions) }
+        }
+        .coordinateSpace(name: "tv")
+        .onPreferenceChange(TVClickRects.self) { rects in
+            Task { @MainActor in play.hudClickRects = rects }
+        }
+    }
+
+    @ViewBuilder private var screen: some View {
+        if let m = play.mainMenu {
+            MainMenuView(m: m, actions: play.mainMenuActions)
+        } else if let m = play.courseSelect {
+            CourseSelectView(model: m, actions: play.courseSelectActions)
+        } else if let h = play.roundHUD {
+            ZStack {
+                RoundHUD(m: h, actions: play.roundHUDActions)
+                if let c = play.scorecardScreen { ScorecardView(s: c, actions: play.scorecardActions) }
+            }
         } else {
             playHUD
         }
@@ -17,6 +35,7 @@ struct TVHUD: View {
         GeometryReader { geo in
             let k = max(0.45, geo.size.height / 1080)
             VStack(alignment: .leading, spacing: 0) {
+                toolbar(k).padding(.bottom, 14 * k)
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 4 * k) {
                         Text(play.headerText)
@@ -51,14 +70,7 @@ struct TVHUD: View {
                 Spacer()
                 HStack {
                     Spacer()
-                    VStack(spacing: 16 * k) {
-                        card(k)
-                        // Between holes (holed, gimme or picked up) the scorecard pops up; at the end, the summary too.
-                        if let r = play.round, play.modeChoice.isRound, r.holeDone, !play.rolling {
-                            scorecard(r, k)
-                            if r.isFinished, let s = play.summary { summaryCard(s, k) }
-                        }
-                    }
+                    card(k)
                     Spacer()
                 }
             }
@@ -68,6 +80,27 @@ struct TVHUD: View {
         }
     }
 
+    /// Drill and read trainer: the same clickable toolbar as in a round.
+    private func toolbar(_ k: CGFloat) -> some View {
+        let drill: Bool = !play.modeChoice.isGreen
+        let p: PlayController = play
+        var items: [TVToolbar.Item] = [.init(symbol: "house.fill", label: "MENU", action: { p.openMenu() })]
+        if drill {
+            items.append(.init(symbol: "chart.bar.fill", label: "NUMBERS", action: { p.numbersOpen.toggle() }))
+            items.append(.init(symbol: "play.circle", label: "REPLAY", action: { p.replayLast() }))
+            items.append(.init(symbol: "forward.end.fill", label: "NEXT", action: { p.skip() }))
+        } else {
+            items.append(.init(symbol: "forward.end.fill", label: play.readAnswer == nil ? "REVEAL" : "NEXT",
+                               action: { p.skip() }))
+            items.append(.init(symbol: "scope", label: "AIM RESET", action: { p.resetAim() }))
+        }
+        items.append(.init(symbol: "square.grid.3x3", label: "GRID", on: play.gridVisible,
+                           action: { p.gridVisible.toggle() }))
+        items.append(.init(symbol: play.soundOn ? "speaker.wave.2.fill" : "speaker.slash.fill", label: "SOUND",
+                           on: play.soundOn, action: { p.soundOn.toggle() }))
+        return TVToolbar(items: items, k: k)
+    }
+
     @ViewBuilder private func card(_ k: CGFloat) -> some View {
         if let r = play.rejection {
             Text(r)
@@ -75,13 +108,6 @@ struct TVHUD: View {
                 .foregroundColor(Color(red: 1, green: 0.45, blue: 0.4))
                 .multilineTextAlignment(.center)
                 .modifier(SimPanel(k: k, accent: Color(red: 1, green: 0.35, blue: 0.3)))
-        } else if play.modeChoice.isRound {
-            if let p = play.lastGreenPutt, !play.rolling {
-                resultCard(headline: play.lastGreenHeadline, color: PlayController.greenResultColor(p), sub: nil,
-                           launchSpeedMps: p.launchSpeedMps, startLineRad: p.startLineRad,
-                           rolledM: ((p.holed ? p.cup : p.roll.finalPosition) - p.from).length,
-                           last: ("Leave", p.holed ? "—" : PlayController.lengthText(p.leaveM)), k)
-            }
         } else if play.modeChoice == .read {
             if let a = play.readAnswer, !play.rolling { readCard(a, k) }
         } else if let p = play.lastPutt, !play.rolling {
@@ -152,63 +178,6 @@ struct TVHUD: View {
         let feel: String = PlayController.distanceText(a.rightFeelM)
         let aim: String = PlayController.aimText(a.rightAimM)
         return "Right read: plays like " + feel + " · " + aim
-    }
-
-    private func scorecard(_ r: Round, _ k: CGFloat) -> some View {
-        let card = r.scorecard
-        return VStack(spacing: 8 * k) {
-            ForEach([0, 9], id: \.self) { start in
-                if start < card.count {
-                    HStack(spacing: 14 * k) {
-                        ForEach(start..<min(start + 9, card.count), id: \.self) { i in
-                            VStack(spacing: 2 * k) {
-                                Text("\(card[i].hole)").font(.system(size: 20 * k, weight: .medium)).opacity(0.7)
-                                Text("\(card[i].strokes)").font(.system(size: 36 * k, weight: .heavy, design: .rounded))
-                                    .foregroundColor(card[i].strokes < card[i].par ? .green
-                                                     : (card[i].strokes > card[i].par ? .orange : .white))
-                            }
-                            .frame(minWidth: 40 * k)
-                        }
-                    }
-                }
-            }
-            Text(scoreLine(r))
-                .font(.system(size: 40 * k, weight: .heavy))
-        }
-        .modifier(SimPanel(k: k, accent: nil))
-    }
-
-    private func scoreLine(_ r: Round) -> String {
-        let card = r.scorecard
-        let total: Int = card.reduce(0) { $0 + $1.strokes }
-        let tp: Int = r.toPar
-        let toPar: String = tp == 0 ? "even" : (tp > 0 ? "+\(tp)" : "\(tp)")
-        let thru: String = r.isFinished ? "" : " thru \(card.count)"
-        return "Total \(total) · \(toPar)\(thru)"
-    }
-
-    /// End of round: strokes gained against the baseline and where the strokes went.
-    private func summaryCard(_ s: RoundSummary, _ k: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 8 * k) {
-            HStack(spacing: 40 * k) {
-                stat("Strokes gained vs \(s.baselineName)", String(format: "%+.1f", s.strokesGained), k)
-                stat("Putts", "\(s.strokes)", k)
-                stat("1-putts", "\(s.onePutts)", k)
-                stat("3-putts", "\(s.threePutts)", k)
-                stat("First-putt leave", s.firstPuttLeaveM.map(PlayController.lengthText) ?? "—", k)
-            }
-            HStack(spacing: 26 * k) {
-                ForEach(s.bands.filter { $0.attempts > 0 }, id: \.label) { b in
-                    VStack(spacing: 2 * k) {
-                        Text(b.label).font(.system(size: 22 * k, weight: .medium)).opacity(0.75)
-                        Text("\(b.makes)/\(b.attempts) made").font(.system(size: 28 * k, weight: .bold))
-                        Text(String(format: "SG %+.1f", b.strokesGained)).font(.system(size: 28 * k, weight: .bold))
-                            .foregroundColor(b.strokesGained >= 0 ? .green : .orange)
-                    }
-                }
-            }
-        }
-        .modifier(SimPanel(k: k, accent: nil))
     }
 
     private func stat(_ label: String, _ value: String, _ k: CGFloat) -> some View {

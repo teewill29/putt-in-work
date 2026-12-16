@@ -50,6 +50,14 @@ final class PuttTestSession: ObservableObject {
     var onShot: ((ShotReport) -> Void)?
     var onState: ((BallTracker.State) -> Void)?
 
+    /// For the TV's Setup card.
+    var setupCameraID: String { cameraID }
+    /// When this camera's mat marks were last set or checked.
+    var matCheckedAt: Date? {
+        let saved = CalibrationStore.allMats(cameraID: cameraID).map(\.checkedAt).max()
+        return [mat?.checkedAt, saved].compactMap { $0 }.max()
+    }
+
     init?(cameraID: String) {
         guard let device = AVCaptureDevice(uniqueID: cameraID) else { return nil }
         self.cameraID = cameraID
@@ -328,6 +336,8 @@ final class PuttTestController {
         let play = play
         session.onShot = { play.shot($0) }
         session.onState = { play.trackerStateChanged($0) }
+        play.setupStatus = { [weak self] in self?.session.matCheckedAt }
+        play.onSetup = { [weak self] in self?.runSetup() }
         closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w,
                                                                queue: .main) { [weak self] _ in
             Task { @MainActor in self?.finish() }
@@ -342,6 +352,14 @@ final class PuttTestController {
         session.start()
     }
 
+    /// Setup card on the TV: this camera is needed for Mat setup, so close here (and the TV), and
+    /// let the putt test panel open Mat setup, then this again with the TV.
+    private func runSetup() {
+        let cam = session.setupCameraID
+        close()
+        NotificationCenter.default.post(name: .puttSetupFromTV, object: cam)
+    }
+
     private func handle(_ e: NSEvent) -> Bool {
         if let editor = e.window?.firstResponder as? NSTextView, editor.isFieldEditor {
             // Typing a tape reading: keys go to the field. Esc leaves it.
@@ -349,8 +367,16 @@ final class PuttTestController {
             return false
         }
         switch Int(e.keyCode) {
-        case 53:  // Esc: closes the green if that's where the key went, else the putt test
-            if e.window === play.window { play.closeTV() } else { close() }
+        case 53:  // Esc on the TV: back to its main menu, and from the menu, close it. Else the putt test.
+            if e.window === play.window {
+                if play.numbersOpen { play.numbersOpen = false } else if play.menuOpen { play.closeTV() } else { play.openMenu() }
+            } else { close() }
+        case 1, 116:  // S, Page Up (clicker): scorecard, then its Statistics tab
+            guard play.isOpen else { return false }
+            play.scorecardKey()
+        case 45:  // N: shot numbers
+            guard play.isOpen, !play.menuOpen else { return false }
+            play.numbersOpen.toggle()
         case 15, 11:  // R, B (clicker): check for the ball
             session.relearn()
         case 126:  // Up arrow: the drill's hole farther, or the roll-out green faster
@@ -603,6 +629,7 @@ struct PuttTestPanel: View {
     @ObservedObject var cameras: CameraInventory
     @State private var selectedCamera = ""
     @State private var controller: PuttTestController?
+    @State private var setup: MatSetupController?
     @State private var message = ""
 
     var body: some View {
@@ -634,6 +661,9 @@ struct PuttTestPanel: View {
             .padding(6)
         }
         .onAppear { if selectedCamera.isEmpty { selectedCamera = cameras.cameras.first?.id ?? "" } }
+        .onReceive(NotificationCenter.default.publisher(for: .puttSetupFromTV)) { n in
+            runSetup(cameraID: n.object as? String ?? selectedCamera)
+        }
         .onChange(of: cameras.cameras.map(\.id)) { ids in
             if !ids.contains(selectedCamera) { selectedCamera = ids.first ?? "" }
         }
@@ -643,4 +673,40 @@ struct PuttTestPanel: View {
         controller = PuttTestController.start(cameraID: selectedCamera) { controller = nil }
         message = controller == nil ? "Couldn't open the camera." : ""
     }
+
+    /// From the TV's Setup card: Mat setup with the saved mat's layout (click the marks on the Mac),
+    /// then the putt test and the TV again.
+    private func runSetup(cameraID id: String) {
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 600_000_000)  // let the putt test's camera stop
+            guard let mat = CalibrationStore.allMats(cameraID: id).max(by: { $0.checkedAt < $1.checkedAt }) else {
+                message = "No saved mat for this camera yet: set it up in Mat setup above first."
+                reopen(cameraID: id)
+                return
+            }
+            setup = MatSetupController.start(cameraID: id, layout: mat.layout, style: mat.style) {
+                setup = nil
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 600_000_000)
+                    reopen(cameraID: id)
+                }
+            }
+            if setup == nil {
+                message = "Couldn't open the camera for Mat setup."
+                reopen(cameraID: id)
+            }
+        }
+    }
+
+    private func reopen(cameraID id: String) {
+        selectedCamera = id
+        controller = PuttTestController.start(cameraID: id) { controller = nil }
+        controller?.play.openTV()
+        message = controller == nil ? "Couldn't open the camera." : message
+    }
+}
+
+extension Notification.Name {
+    /// The TV's Setup card asked for Mat setup (object: camera ID).
+    static let puttSetupFromTV = Notification.Name("PuttInWork.setupFromTV")
 }
