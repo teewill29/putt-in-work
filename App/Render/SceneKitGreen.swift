@@ -3,6 +3,7 @@ import Metal
 import OpenGL.GL
 import PuttCore
 import SceneKit
+import simd
 
 /// The green in SceneKit, aiming at realism (SPEC.md Phase 2 decisions): height-mapped turf with
 /// a grass texture, mowing stripes, collar and rough, physically based lighting with soft sun
@@ -37,6 +38,10 @@ final class SceneKitGreen: GreenRenderer {
     private var newGreen = true
     private var gliding = false
     private var cameraPlaced = false
+    /// Course select: camera up in the air over the hole, grid and aim line hidden.
+    private var overview = false
+    private var overviewEye = SIMD3<Double>(0, 0, 0)
+    private var overviewTarget = SIMD3<Double>(0, 0, 0)
     /// Heights are drawn this many times taller than they are, so a 2 % slope shows in the
     /// shading and the grid's drape (physics, numbers and the ball's path use the true heights).
     static let relief = 2.0
@@ -220,6 +225,11 @@ final class SceneKitGreen: GreenRenderer {
     }
 
     func place(ball b: Vec2, cup c: Vec2, aim: Vec2) {
+        if overview {
+            // Leaving the course-select aerial: grid back as the golfer set it.
+            overview = false
+            gridNode?.isHidden = !slopeGridVisible
+        }
         ballPos = b
         cupPos = c
         ball.removeAllActions()
@@ -371,6 +381,57 @@ final class SceneKitGreen: GreenRenderer {
         let span = max(hi.x - lo.x, (hi.y - lo.y) * 16 / 9) + 4
         camera.position = pos(c, span / 2 / tan(20 * Double.pi / 180))
         camera.look(at: pos(c), up: SCNVector3(0, 0, -1), localFront: SCNVector3(0, 0, -1))
+    }
+
+    /// Course select (owner's reference: an aerial of the hole with pin and ball marked): the
+    /// camera high behind the ball, looking down on the whole putt at about 55°. The first
+    /// `place` after it glides down to the golfer's view.
+    func showOverview(ball b: Vec2, cup c: Vec2) {
+        let glide = animatesCamera
+        animatesCamera = false
+        place(ball: b, cup: c, aim: c)
+        animatesCamera = glide
+        overview = true
+        gridNode?.isHidden = true
+        aimLine?.isHidden = true
+        aimNode.isHidden = true
+        let toCup = c - b
+        let len: Double = max(3, toCup.length)
+        let u: Vec2 = toCup.length > 0.01 ? toCup / toCup.length : Vec2(1, 0)
+        let mid: Vec2 = b + toCup * 0.5
+        let back: Double = 0.55 * len + 3
+        let height: Double = 0.95 * len + 4
+        let eye2: Vec2 = mid - u * back
+        let eyeH: Double = hAt(mid) + height
+        overviewEye = SIMD3(-eye2.y, eyeH, -eye2.x)
+        // Look a little past the middle so the cup sits in the upper half, like the reference.
+        let target2: Vec2 = mid + u * (0.12 * len)
+        overviewTarget = SIMD3(-target2.y, hAt(target2), -target2.x)
+        camera.position = SCNVector3(CGFloat(overviewEye.x), CGFloat(overviewEye.y), CGFloat(overviewEye.z))
+        camera.look(at: SCNVector3(CGFloat(overviewTarget.x), CGFloat(overviewTarget.y), CGFloat(overviewTarget.z)),
+                    up: SCNVector3(0, 1, 0), localFront: SCNVector3(0, 0, -1))
+        cameraPlaced = true
+        newGreen = false
+        updateRenderLoop()
+        scnView.setNeedsDisplay(scnView.bounds)
+    }
+
+    /// Where a green point shows on screen in the overview, as fractions of the view (0,0 top left),
+    /// for the SwiftUI markers. Worked out from the camera directly (no render needed), with the
+    /// camera's 40° vertical field of view and the given width / height.
+    func overviewScreenPoint(of p: Vec2, aspect: Double) -> CGPoint? {
+        guard overview else { return nil }
+        let world = SIMD3<Double>(-p.y, hAt(p) + Ball.radiusM, -p.x)
+        let f = simd_normalize(overviewTarget - overviewEye)
+        let r = simd_normalize(simd_cross(f, SIMD3<Double>(0, 1, 0)))
+        let up = simd_cross(r, f)
+        let d = world - overviewEye
+        let z: Double = simd_dot(d, f)
+        guard z > 0.01 else { return nil }
+        let t: Double = tan(20 * Double.pi / 180)
+        let nx: Double = simd_dot(d, r) / (z * t * aspect)
+        let ny: Double = simd_dot(d, up) / (z * t)
+        return CGPoint(x: 0.5 + 0.5 * nx, y: 0.5 - 0.5 * ny)
     }
 
     // MARK: Camera

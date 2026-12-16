@@ -20,4 +20,8 @@ protocol GreenRenderer: AnyObject {
     func play(_ roll: RollResult, done: @escaping () -> Void)
     /// The point on the green under `viewPoint` (in `view`'s coordinates), for click to aim.
     func greenPoint(atViewPoint viewPoint: CGPoint) -> Vec2?
+    /// Course select: the hole from the air, pin and ball in view (grid hidden until the next `place`).
+    func showOverview(ball: Vec2, cup: Vec2)
+    /// A green point's place on screen in the overview, as fractions of the view (0,0 = top left).
+    func overviewScreenPoint(of p: Vec2, aspect: Double) -> CGPoint?
 }

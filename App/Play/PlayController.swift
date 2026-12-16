@@ -40,7 +40,12 @@ final class PlayController: ObservableObject {
     @Published private(set) var saveNote: String?
     /// Which course 18 holes plays: an index into `courses`, or `courses.count` for a new random one.
     @Published var courseIndex = 0 {
-        didSet { if courseIndex != oldValue { UserDefaults.standard.set(courseIndex, forKey: "round.course"); if modeChoice.isRound { startRound() } } }
+        didSet {
+            guard courseIndex != oldValue else { return }
+            UserDefaults.standard.set(courseIndex, forKey: "round.course")
+            // A different course goes back to course select (the round in progress ends).
+            if modeChoice.isRound, !selectingCourseChange { enterCourseSelect() }
+        }
     }
     /// Gimme circle radius in feet, 0 = off (owner: settable 1–10 ft).
     @Published var gimmeFt: Double = 2 {
@@ -51,6 +56,13 @@ final class PlayController: ObservableObject {
         }
     }
     @Published private(set) var summary: RoundSummary?
+    // Course select.
+    @Published private(set) var selecting = false
+    @Published private(set) var previewHole = 0
+    @Published private(set) var selectMarkers: (ball: CGPoint, cup: CGPoint)?
+    @Published private(set) var savedCourses: [Course]?
+    @Published private(set) var loadingCourses = false
+    private var selectingCourseChange = false
     // Read trainer.
     @Published private(set) var quiz = ReadQuiz()
     @Published private(set) var readPutt: ReadQuiz.Putt?
@@ -141,7 +153,7 @@ final class PlayController: ObservableObject {
         window = w
         isOpen = true
         SoundBoard.shared.start()
-        if modeChoice.isRound, round == nil { startRound() } else if modeChoice == .read, readPutt == nil { nextReadPutt() } else { showCurrent() }
+        if modeChoice.isRound, round == nil { enterCourseSelect() } else if modeChoice == .read, readPutt == nil { nextReadPutt() } else { showCurrent() }
     }
 
     /// Click to aim: a click on the green on the TV puts the aim marker there (round only).
@@ -278,8 +290,9 @@ final class PlayController: ObservableObject {
             return
         }
         if modeChoice.isRound {
-            guard let r = round else { startRound(); return }
-            if r.isFinished { startRound(); return }
+            if selecting { startRound(); return }
+            guard let r = round else { enterCourseSelect(); return }
+            if r.isFinished { enterCourseSelect(); return }
             if r.holeDone { nextRoundHole(); return }
             if resetPending { showCurrent() }
             return
@@ -297,6 +310,12 @@ final class PlayController: ObservableObject {
     }
 
     func changeTarget(byFt d: Double) {
+        if selecting {
+            // ↑/↓ on course select: the next or previous course (the last entry is a new random one).
+            let n = Self.courses.count + 1
+            courseIndexQuietly((courseIndex + (d > 0 ? n - 1 : 1)) % n)
+            return
+        }
         if modeChoice == .read {
             guard readPutt != nil, readAnswer == nil, !rolling else { return }
             readFeelM = max(Units.meters(fromFeet: 1), readFeelM + Units.meters(fromFeet: d))
@@ -324,6 +343,12 @@ final class PlayController: ObservableObject {
 
     /// ←/→: in a round, aim half a cup left or right; in the drill, green speed.
     func arrow(left: Bool) {
+        if selecting {
+            let n = selectedCourse?.holes.count ?? 18
+            previewHole = (previewHole + (left ? n - 1 : 1)) % n
+            showCurrent()
+            return
+        }
         if modeChoice == .read {
             guard let p = readPutt, readAnswer == nil, !rolling else { return }
             let dir = (p.cup - p.ball).normalized
@@ -382,7 +407,7 @@ final class PlayController: ObservableObject {
         case .random:
             drill.mode = .random(minM: Units.meters(fromFeet: 5), maxM: Units.meters(fromFeet: 25))
         case .round:
-            if round == nil { startRound(); return }
+            if round == nil { enterCourseSelect(); return }
         case .read:
             if readPutt == nil { nextReadPutt(); return }
         }
@@ -391,11 +416,65 @@ final class PlayController: ObservableObject {
 
     // MARK: Round
 
+    // MARK: Course select
+
+    /// The round's opening screen (owner's reference): the course from the air, hole by hole.
+    func enterCourseSelect() {
+        round = nil
+        summary = nil
+        lastGreenPutt = nil
+        rejection = nil
+        selecting = true
+        previewHole = 0
+        loadSavedCoursesIfNeeded()
+        showCurrent()
+    }
+
+    /// The course shown on course select (nil while loading, or for a new random course).
+    var selectedCourse: Course? {
+        guard let all = savedCourses, courseIndex < all.count else { return nil }
+        return all[courseIndex]
+    }
+
+    /// Changes the course from course select without leaving it.
+    private func courseIndexQuietly(_ i: Int) {
+        selectingCourseChange = true
+        courseIndex = i
+        selectingCourseChange = false
+        previewHole = 0
+        showCurrent()
+    }
+
+    private func loadSavedCoursesIfNeeded() {
+        guard savedCourses == nil, !loadingCourses else { return }
+        loadingCourses = true
+        let files = Self.courses.map(\.url)
+        Task { [weak self] in
+            let loaded: [Course] = await Task.detached(priority: .userInitiated) {
+                files.compactMap { u in (try? Data(contentsOf: u)).flatMap { try? Course.decoded($0) } }
+            }.value
+            guard let self else { return }
+            self.loadingCourses = false
+            self.savedCourses = loaded.count == files.count ? loaded : nil
+            if self.selecting { self.showCurrent() }
+        }
+    }
+
+    /// What course select shows, or nil when it isn't up.
+    var courseSelect: CourseSelectModel? {
+        guard selecting, modeChoice.isRound else { return nil }
+        return CourseSelectModel.make(course: selectedCourse, names: Self.courses.map(\.name), index: courseIndex,
+                                      hole: previewHole, stimpFt: stimpFt, gimmeFt: gimmeFt,
+                                      ballPoint: selectMarkers?.ball, cupPoint: selectMarkers?.cup,
+                                      loading: loadingCourses || preparing != nil)
+    }
+
     func startRound() {
         guard preparing == nil else { return }
         let stimp = stimpFt
         let gimme = Units.meters(fromFeet: gimmeFt)
         let saved = courseIndex < Self.courses.count ? Self.courses[courseIndex] : nil
+        let preloaded = selectedCourse
         preparing = saved.map { "Loading \($0.name)…" } ?? "Building 18 greens…"
         let seed = UInt64(Date().timeIntervalSince1970 * 1000) & 0xFFFF_FFFF
         lastGreenPutt = nil
@@ -403,7 +482,9 @@ final class PlayController: ObservableObject {
         Task { [weak self] in
             let r: Round? = await Task.detached(priority: .userInitiated) { () -> Round? in
                 var course: Course
-                if let saved {
+                if let preloaded {
+                    course = preloaded
+                } else if let saved {
                     guard let data = try? Data(contentsOf: saved.url), let c = try? Course.decoded(data) else { return nil }
                     course = c
                 } else {
@@ -420,6 +501,8 @@ final class PlayController: ObservableObject {
                 self.rejection = "Couldn't load that course."
                 return
             }
+            self.selecting = false
+            self.selectMarkers = nil
             self.round = r
             self.showCurrent()
         }
@@ -515,6 +598,32 @@ final class PlayController: ObservableObject {
     private func showCurrent() {
         resetPending = false
         guard let rend = renderer else { holeTargetM = drill.currentTargetM; return }
+        if modeChoice.isRound, selecting {
+            rend.zoneRadiusM = nil
+            guard let c = selectedCourse, previewHole < c.holes.count else {
+                // Loading, or a new random course (built when the round starts): the practice green from the air.
+                rend.load(green: Self.practiceGreen, id: "practice")
+                rend.showOverview(ball: .zero, cup: Vec2(Units.meters(fromFeet: 20), 0))
+                selectMarkers = nil
+                return
+            }
+            var course = c
+            course.stimpFt = stimpFt
+            let h = course.holes[previewHole]
+            let g = course.green(for: h)
+            let cup = g.cups[h.cupIndex]
+            // Same id the round uses, so starting on hole 1 doesn't rebuild the green.
+            rend.load(green: g, id: "course-\(course.name)-\(course.seed)-\(previewHole)")
+            rend.showOverview(ball: h.start, cup: cup)
+            let size = rend.view.bounds.size
+            let aspect: Double = size.height > 0 ? Double(size.width / size.height) : 16.0 / 9.0
+            if let b = rend.overviewScreenPoint(of: h.start, aspect: aspect), let cp = rend.overviewScreenPoint(of: cup, aspect: aspect) {
+                selectMarkers = (b, cp)
+            } else {
+                selectMarkers = nil
+            }
+            return
+        }
         if modeChoice == .read {
             guard let p = readPutt else { return }
             rend.zoneRadiusM = nil

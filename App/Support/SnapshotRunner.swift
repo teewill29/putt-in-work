@@ -1,5 +1,6 @@
 import AppKit
 import PuttCore
+import SwiftUI
 
 /// `Putt In Work --snapshots DIR` renders the TV's green to PNGs and quits. The CI runs it after
 /// each Mac build and uploads the images, so the look can be checked without the owner's TV.
@@ -39,6 +40,38 @@ enum SnapshotRunner {
         r.zoneRadiusM = DistanceDrill.climbZoneM(forDistanceM: thirty)
         r.place(ball: .zero, cup: Vec2(thirty, 0), aim: Vec2(thirty, 0))
         save("climb-30ft")
+
+        // Course select (TV screen with its SwiftUI layer composited over the aerial), hole 1 of each course.
+        for (ci, entry) in PlayController.courses.enumerated() {
+            guard let data = try? Data(contentsOf: entry.url), let course = try? Course.decoded(data),
+                  let h = course.holes.first else { continue }
+            let g = course.green(for: h)
+            let cup = g.cups[h.cupIndex]
+            r.load(green: g, id: "select-\(ci)")
+            r.showOverview(ball: h.start, cup: cup)
+            let model = CourseSelectModel.make(course: course, names: PlayController.courses.map(\.name), index: ci, hole: 0,
+                                               stimpFt: 10, gimmeFt: 2,
+                                               ballPoint: r.overviewScreenPoint(of: h.start, aspect: 16.0 / 9.0),
+                                               cupPoint: r.overviewScreenPoint(of: cup, aspect: 16.0 / 9.0), loading: false)
+            let name = "select-\(entry.name.lowercased())"
+            let (scene, how) = r.snapshot(size: CGSize(width: 1920, height: 1080))
+            let renderer = ImageRenderer(content: CourseSelectView(model: model).frame(width: 1920, height: 1080))
+            renderer.scale = 1
+            guard let scene, let overlay = renderer.nsImage else {
+                log.append("\(name): failed (\(how), overlay \(renderer.nsImage == nil ? "missing" : "ok"))")
+                continue
+            }
+            let out = NSImage(size: NSSize(width: 1920, height: 1080))
+            out.lockFocus()
+            scene.draw(in: NSRect(x: 0, y: 0, width: 1920, height: 1080))
+            overlay.draw(in: NSRect(x: 0, y: 0, width: 1920, height: 1080))
+            out.unlockFocus()
+            if let tiff = out.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+               let jpg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.85]) {
+                try? jpg.write(to: dir.appendingPathComponent(name + ".jpg"))
+                log.append("\(name): ok (\(how))")
+            }
+        }
 
         // Every hole of every saved course: the player's view (grid on, 2 ft gimme ring) and from above.
         let small = CGSize(width: 960, height: 540)

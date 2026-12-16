@@ -6,6 +6,14 @@ struct TVHUD: View {
     @ObservedObject var play: PlayController
 
     var body: some View {
+        if let m = play.courseSelect {
+            CourseSelectView(model: m)
+        } else {
+            playHUD
+        }
+    }
+
+    private var playHUD: some View {
         GeometryReader { geo in
             let k = max(0.45, geo.size.height / 1080)
             VStack(alignment: .leading, spacing: 0) {
@@ -254,7 +262,7 @@ struct PlayPanel: View {
                         Button("Aim →") { play.arrow(left: false) }
                         Button("Reset aim (A)") { play.resetAim() }
                         Button("Pick up") { play.pickUp() }
-                        Button("Next hole (Return)") { play.skip() }
+                        Button(play.selecting ? "Start round (Return)" : "Next hole (Return)") { play.skip() }
                         Button("Restart round") { play.newSession() }
                         Text(String(format: "stimp %g", play.round?.green.stimpFt ?? play.stimpFt)).foregroundColor(.secondary)
                     } else if play.modeChoice == .read {
