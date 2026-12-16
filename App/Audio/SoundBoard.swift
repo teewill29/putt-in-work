@@ -2,15 +2,17 @@ import AVFoundation
 import Foundation
 import PuttCore
 
-/// Course sound (SPEC.md Phase 5, moved up by the owner): the roll fading as the
+/// Course sound (SPEC.md Phase 5, moved up by the owner): putter strike, the roll fading as the
 /// ball slows, the ball dropping and rattling in the cup, birds and a light breeze. All of it is
-/// synthesized here except the cup drop, a recording the owner supplied (cup-rattle.wav). Plays on AVAudioEngine's own threads.
+/// synthesized here except the putter strikes and the cup drop, recordings the owner supplied.
+/// Plays on AVAudioEngine's own threads.
 @MainActor
 final class SoundBoard {
     static let shared = SoundBoard()
 
     private let engine = AVAudioEngine()
     private let fx = AVAudioPlayerNode()
+    private let strikeNode = AVAudioPlayerNode()
     private let rollNode = AVAudioPlayerNode()
     private let birds = AVAudioPlayerNode()
     private let air = AVAudioPlayerNode()
@@ -31,7 +33,7 @@ final class SoundBoard {
     /// Starts the engine and the ambience (when the TV opens).
     func start() {
         guard !started else { return }
-        for n in [fx, rollNode, birds, air] {
+        for n in [fx, strikeNode, rollNode, birds, air] {
             engine.attach(n)
             engine.connect(n, to: engine.mainMixerNode, format: format)
         }
@@ -46,6 +48,7 @@ final class SoundBoard {
         air.scheduleBuffer(breeze(seconds: 6), at: nil, options: .loops)
         air.play()
         fx.play()
+        strikeNode.play()
         rollNode.play()
         birds.play()
         scheduleBirds()
@@ -55,7 +58,7 @@ final class SoundBoard {
         birdTimer?.invalidate()
         birdTimer = nil
         guard started else { return }
-        for n in [fx, rollNode, birds, air] { n.stop() }
+        for n in [fx, strikeNode, rollNode, birds, air] { n.stop() }
         engine.stop()
         started = false
     }
@@ -63,6 +66,20 @@ final class SoundBoard {
     private func applyVolume() { engine.mainMixerNode.outputVolume = muted ? 0 : volume }
 
     // MARK: Events
+
+    /// Putter on ball: one of the owner's recorded strikes (putt-1…8.wav, cut from the clip he
+    /// chose), picked at random and never the same one twice in a row; louder for faster putts.
+    func strike(speedMps: Double) {
+        guard started, !strikeRecordings.isEmpty else { return }
+        var k = Int(synth.uniform(0, Double(strikeRecordings.count) - 0.001))
+        if strikeRecordings.count > 1 && k == lastStrike { k = (k + 1) % strikeRecordings.count }
+        lastStrike = k
+        strikeNode.volume = Float(min(1, 0.45 + speedMps / 3))
+        strikeNode.scheduleBuffer(strikeRecordings[k], at: nil)
+    }
+
+    private var lastStrike = -1
+    private lazy var strikeRecordings: [AVAudioPCMBuffer] = (1...8).compactMap { self.recording("putt-\($0)") }
 
     /// The roll's sound for the whole putt, its loudness following the ball's speed.
     func roll(_ r: RollResult) {
@@ -94,15 +111,17 @@ final class SoundBoard {
         }
     }
 
-    /// The recording, read once into the engine's mono format.
-    private lazy var cupRecording: AVAudioPCMBuffer? = {
-        guard let url = Bundle.main.url(forResource: "cup-rattle", withExtension: "wav"),
+    private lazy var cupRecording: AVAudioPCMBuffer? = self.recording("cup-rattle")
+
+    /// A bundled mono 44.1 kHz WAV, read once into the engine's format.
+    private func recording(_ name: String) -> AVAudioPCMBuffer? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "wav"),
               let file = try? AVAudioFile(forReading: url),
               file.processingFormat.channelCount == 1, file.processingFormat.sampleRate == self.format.sampleRate,
               let b = AVAudioPCMBuffer(pcmFormat: self.format, frameCapacity: AVAudioFrameCount(file.length)),
               (try? file.read(into: b)) != nil else { return nil }
         return b
-    }()
+    }
 
     // MARK: Synthesis (math in Synth.swift)
 
