@@ -33,22 +33,6 @@ struct Synth {
         return sin(phase) * exp(-t / tau)
     }
 
-    /// Putter on ball: a click, a short metallic ring and a low body.
-    mutating func strike(loudness: Double) -> [Float] {
-        let n = Self.count(0.15)
-        var out = [Float](repeating: 0, count: n)
-        for i in 0..<n {
-            let t: Double = Double(i) / Self.sampleRate
-            let click: Double = noise() * exp(-t / 0.0015)
-            let ringHigh: Double = 0.55 * Self.decaySine(2350, t, 0.018)
-            let ringLow: Double = 0.4 * Self.decaySine(1150, t, 0.03)
-            let body: Double = 0.3 * Self.decaySine(420, t, 0.025)
-            let mix: Double = 0.7 * click + ringHigh + ringLow + body
-            out[i] = Float(loudness * 0.6 * mix)
-        }
-        return out
-    }
-
     /// The roll: low-passed noise whose loudness follows the ball's speed. `speeds` are
     /// (time s, speed m/s) samples of the putt.
     mutating func roll(speeds: [(timeSec: Double, speedMps: Double)]) -> [Float] {
@@ -76,26 +60,92 @@ struct Synth {
         return out
     }
 
-    /// The ball drops: a thunk on the bottom of the cup, then a short rattle against the liner.
-    mutating func cup() -> [Float] {
-        let rattles: [(at: Double, amp: Double, freq: Double)] = [(0.055, 0.7, 1750), (0.10, 0.45, 1900),
-                                                                    (0.14, 0.3, 1650), (0.17, 0.18, 1800)]
-        let n = Self.count(0.35)
-        var out = [Float](repeating: 0, count: n)
-        for i in 0..<n {
-            let t: Double = Double(i) / Self.sampleRate
-            let thunk: Double = 0.8 * Self.decaySine(165, t, 0.045)
-            let tap: Double = 0.4 * noise() * exp(-t / 0.004)
-            var x: Double = thunk + tap
-            for r in rattles where t >= r.at {
-                let u: Double = t - r.at
-                let tone: Double = 0.6 * Self.decaySine(r.freq, u, 0.009)
-                let tick: Double = 0.4 * noise() * exp(-u / 0.002)
-                x += r.amp * (tone + tick)
-            }
-            out[i] = Float(0.55 * x)
+    /// The ball drops in the cup (owner, after build 47: the old one was "a plunk", he wants the
+    /// real rattle). Built from what happens: a fast ball clacks off the back of the liner first;
+    /// the ball falls about 10 cm onto the liner's floor and bounces with a restitution near 0.5,
+    /// so the gaps between hits shrink geometrically into a rattle; between bounces it ticks off
+    /// the wall; then it rolls round the floor's edge for a moment. Each hit rings the liner's
+    /// modes (hard plastic, short decays, 1–6 kHz) and the cup's air column (a tube closed at the
+    /// bottom, about 10 cm deep: ~650 Hz), with a sharp contact click. No low thunk: that was the
+    /// plunk. Randomized every drop so it never sounds canned.
+    mutating func cup(entrySpeedMps: Double) -> [Float] {
+        let g: Double = 9.81
+        var hits: [CupHit] = []
+        var t: Double = 0
+        let v: Double = max(0, entrySpeedMps)
+        if v > 0.55 {
+            // Hot putt: hits the back of the liner before it drops.
+            hits.append(CupHit(at: 0, amp: min(1, 0.35 + v / 2.2), wall: true))
+            t = uniform(0.025, 0.04)
         }
-        return out
+        t += uniform(0.11, 0.14)  // the fall to the floor
+        var impact: Double = (2 * g * 0.09).squareRoot()
+        let v0: Double = impact
+        let e: Double = uniform(0.42, 0.55)
+        while t < 0.75 {
+            hits.append(CupHit(at: t, amp: impact / v0, wall: false))
+            let gap: Double = 2 * e * impact / g
+            if gap < 0.006 { break }
+            if noise() > -0.3 {
+                // A glancing tick off the wall somewhere in the bounce.
+                let at: Double = t + gap * uniform(0.25, 0.75)
+                hits.append(CupHit(at: at, amp: (impact / v0) * uniform(0.12, 0.3), wall: true))
+            }
+            t += gap
+            impact *= e
+        }
+        // Settling: the ball runs round the floor's edge, small ticks fading out.
+        var s: Double = t + 0.01
+        var level: Double = 0.07
+        while level > 0.01 {
+            hits.append(CupHit(at: s, amp: level, wall: noise() > 0))
+            s += uniform(0.012, 0.03)
+            level *= uniform(0.7, 0.88)
+        }
+        let n = Self.count(s + 0.15)
+        var out = [Double](repeating: 0, count: n)
+        for h in hits { render(h, into: &out) }
+        let peak: Double = out.reduce(0) { max($0, abs($1)) }
+        let scale: Double = peak > 0 ? 0.75 / peak : 0
+        return out.map { Float($0 * scale) }
+    }
+
+    private struct CupHit {
+        var at: Double
+        var amp: Double
+        var wall: Bool
+    }
+
+    /// One contact: liner modes + air column + click, softer hits duller.
+    private mutating func render(_ h: CupHit, into out: inout [Double]) {
+        let floorModes: [(Double, Double, Double)] = [(1180, 0.030, 1.0), (2450, 0.020, 0.75),
+                                                      (3900, 0.013, 0.55), (5700, 0.008, 0.4)]
+        let wallModes: [(Double, Double, Double)] = [(2100, 0.018, 0.8), (3350, 0.011, 0.6),
+                                                     (5200, 0.007, 0.45)]
+        let modes = h.wall ? wallModes : floorModes
+        let detune: [Double] = modes.map { _ in uniform(0.97, 1.03) }
+        let air: Double = uniform(620, 700)
+        let airAmp: Double = h.wall ? 0.25 : 0.6
+        let bright: Double = h.amp.squareRoot()
+        let start = Int(h.at * Self.sampleRate)
+        let len = Self.count(0.12)
+        var prev: Double = 0
+        for k in 0..<len {
+            let i = start + k
+            if i >= out.count { break }
+            let u: Double = Double(k) / Self.sampleRate
+            var x: Double = 0
+            for (m, mode) in modes.enumerated() {
+                let weight: Double = mode.2 * (m == 0 ? 1 : bright)
+                x += weight * Self.decaySine(mode.0 * detune[m], u, mode.1)
+            }
+            x += airAmp * Self.decaySine(air, u, 0.035)
+            let nz: Double = noise()
+            let click: Double = (nz - prev) * exp(-u / 0.0006)
+            prev = nz
+            x += 0.5 * click
+            out[i] += h.amp * x
+        }
     }
 
     /// A soft breeze that loops without a seam (the swell starts and ends at the same level).

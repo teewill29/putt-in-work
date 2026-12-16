@@ -2,7 +2,7 @@ import AVFoundation
 import Foundation
 import PuttCore
 
-/// Course sound (SPEC.md Phase 5, moved up by the owner): putter strike, the roll fading as the
+/// Course sound (SPEC.md Phase 5, moved up by the owner): the roll fading as the
 /// ball slows, the ball dropping and rattling in the cup, birds and a light breeze. Everything is
 /// synthesized here: nothing recorded, nothing licensed. Plays on AVAudioEngine's own threads.
 @MainActor
@@ -64,12 +64,6 @@ final class SoundBoard {
 
     // MARK: Events
 
-    /// Putter on ball; louder for faster putts.
-    func strike(speedMps: Double) {
-        guard started else { return }
-        fx.scheduleBuffer(strikeBuffer(loudness: min(1, 0.35 + speedMps / 3)), at: nil)
-    }
-
     /// The roll's sound for the whole putt, its loudness following the ball's speed.
     func roll(_ r: RollResult) {
         guard started, let last = r.samples.last, last.timeSec > 0 else { return }
@@ -78,17 +72,20 @@ final class SoundBoard {
         rollNode.scheduleBuffer(rollBuffer(r), at: nil)
         if r.outcome == .holed {
             let delayNs = UInt64(last.timeSec * 1e9)
+            // Speed arriving at the cup: the fastest of the last few samples (the final one may
+            // already be in the hole).
+            let entry: Double = r.samples.suffix(4).map { $0.velocity.length }.max() ?? 0
             Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: delayNs)
-                self?.cup()
+                self?.cup(entrySpeedMps: entry)
             }
         }
     }
 
-    /// Ball drops: thunk on the bottom, then a short rattle against the liner.
-    func cup() {
+    /// Ball drops: bounces and rattles in the liner (Synth.cup).
+    func cup(entrySpeedMps: Double) {
         guard started else { return }
-        fx.scheduleBuffer(cupBuffer(), at: nil)
+        fx.scheduleBuffer(buffer(synth.cup(entrySpeedMps: entrySpeedMps)), at: nil)
     }
 
     // MARK: Synthesis (math in Synth.swift)
@@ -102,14 +99,11 @@ final class SoundBoard {
         return b
     }
 
-    private func strikeBuffer(loudness: Double) -> AVAudioPCMBuffer { buffer(synth.strike(loudness: loudness)) }
-
     private func rollBuffer(_ r: RollResult) -> AVAudioPCMBuffer {
         let speeds: [(timeSec: Double, speedMps: Double)] = r.samples.map { ($0.timeSec, $0.velocity.length) }
         return buffer(synth.roll(speeds: speeds))
     }
 
-    private func cupBuffer() -> AVAudioPCMBuffer { buffer(synth.cup()) }
     private func breeze(seconds: Double) -> AVAudioPCMBuffer { buffer(synth.breeze(seconds: seconds)) }
     private func chirpBuffer() -> AVAudioPCMBuffer { buffer(synth.chirp()) }
 

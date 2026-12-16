@@ -252,7 +252,6 @@ final class PlayController: ObservableObject {
             readPutted(m, rend)
             return
         }
-        SoundBoard.shared.strike(speedMps: m.speedMps)
         if modeChoice.isRound {
             guard var r = round else { return }
             if r.holeDone {
@@ -654,7 +653,6 @@ final class PlayController: ObservableObject {
         readAnswer = a
         store.addRead(a, label: p.label)
         rolling = true
-        SoundBoard.shared.strike(speedMps: m.speedMps)
         SoundBoard.shared.roll(roll)
         rend.play(roll) { [weak self] in self?.rolling = false }
     }
