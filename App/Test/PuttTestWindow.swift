@@ -46,7 +46,7 @@ final class PuttTestSession: ObservableObject {
     private var mat: MatCalibration?
     private var nextShot = 1
     private let sessionFolder: URL
-    /// The distance drill listens here: every putt's report, and the tracker's state when it changes.
+    /// The TV's play controller listens here: every putt's report, and the tracker's state when it changes.
     var onShot: ((ShotReport) -> Void)?
     var onState: ((BallTracker.State) -> Void)?
 
@@ -298,7 +298,7 @@ final class PuttTestSession: ObservableObject {
 @MainActor
 final class PuttTestController {
     let session: PuttTestSession
-    let drill = DrillController()
+    let play = PlayController()
     private var window: NSWindow?
     private var keyMonitor: Any?
     private var closeObserver: NSObjectProtocol?
@@ -324,10 +324,10 @@ final class PuttTestController {
                          styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
         w.title = "Putt test"
         w.isReleasedWhenClosed = false
-        w.contentView = NSHostingView(rootView: PuttTestView(session: session, drill: drill))
-        let drill = drill
-        session.onShot = { drill.shot($0) }
-        session.onState = { drill.trackerStateChanged($0) }
+        w.contentView = NSHostingView(rootView: PuttTestView(session: session, play: play))
+        let play = play
+        session.onShot = { play.shot($0) }
+        session.onState = { play.trackerStateChanged($0) }
         closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w,
                                                                queue: .main) { [weak self] _ in
             Task { @MainActor in self?.finish() }
@@ -336,7 +336,7 @@ final class PuttTestController {
         window = w
         NSApp.activate(ignoringOtherApps: true)
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
-            guard let self, e.window === self.window || (e.window != nil && e.window === self.drill.window) else { return e }
+            guard let self, e.window === self.window || (e.window != nil && e.window === self.play.window) else { return e }
             return self.handle(e) ? nil : e
         }
         session.start()
@@ -350,20 +350,28 @@ final class PuttTestController {
         }
         switch Int(e.keyCode) {
         case 53:  // Esc: closes the green if that's where the key went, else the putt test
-            if e.window === drill.window { drill.closeTV() } else { close() }
+            if e.window === play.window { play.closeTV() } else { close() }
         case 15, 11:  // R, B (clicker): check for the ball
             session.relearn()
         case 126:  // Up arrow: the drill's hole farther, or the roll-out green faster
-            if drill.isOpen { drill.changeTarget(byFt: 1) } else { session.changeStimp(by: 1) }
+            if play.isOpen { play.changeTarget(byFt: 1) } else { session.changeStimp(by: 1) }
         case 125:  // Down arrow
-            if drill.isOpen { drill.changeTarget(byFt: -1) } else { session.changeStimp(by: -1) }
-        case 124 where drill.isOpen:  // Right arrow: green faster
-            drill.changeStimp(by: 0.5)
-        case 123 where drill.isOpen:  // Left arrow
-            drill.changeStimp(by: -0.5)
+            if play.isOpen { play.changeTarget(byFt: -1) } else { session.changeStimp(by: -1) }
+        case 124:  // Right arrow: aim right (round) or green faster (drill)
+            guard play.isOpen else { return false }
+            play.arrow(left: false)
+        case 123:  // Left arrow
+            guard play.isOpen else { return false }
+            play.arrow(left: true)
+        case 0:  // A: aim back at the hole
+            guard play.isOpen else { return false }
+            play.resetAim()
+        case 5:  // G: slope grid on/off
+            guard play.isOpen else { return false }
+            play.gridVisible.toggle()
         case 36, 76, 121, 49:  // Return, Enter, Page Down, Space: next hole
-            guard drill.isOpen else { return false }
-            drill.skip()
+            guard play.isOpen else { return false }
+            play.skip()
         default:
             return false
         }
@@ -378,7 +386,7 @@ final class PuttTestController {
     private func finish() {
         guard !closed else { return }
         closed = true
-        drill.closeTV()
+        play.closeTV()
         session.onShot = nil
         session.onState = nil
         session.stop()
@@ -393,7 +401,7 @@ final class PuttTestController {
 
 struct PuttTestView: View {
     @ObservedObject var session: PuttTestSession
-    @ObservedObject var drill: DrillController
+    @ObservedObject var play: PlayController
     @FocusState private var restFocused: Bool
 
     var body: some View {
@@ -409,7 +417,7 @@ struct PuttTestView: View {
                     .help("Looks at the mat again from scratch. Use it when the ball is down but the app doesn't see it. Keep feet and putter off the band for a second.")
                 Button("Open shots folder") { session.openShotsFolder() }
             }
-            DrillPanel(drill: drill, matStimpFt: session.matStimpFt)
+            PlayPanel(play: play, matStimpFt: session.matStimpFt)
             if let p = session.problem {
                 Text(p).font(.system(size: 17)).foregroundColor(.orange).fixedSize(horizontal: false, vertical: true)
             }

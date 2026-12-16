@@ -1,0 +1,517 @@
+import AppKit
+import PuttCore
+import SwiftUI
+
+/// What the TV shows: the distance drill (fixed, ladder, climb, random) on a flat practice green,
+/// or an 18-hole round on generated sloped greens (SPEC.md Phase 2). Shots and the tracker's state
+/// come from the putt test session, which keeps doing everything else on the Mac.
+@MainActor
+final class PlayController: ObservableObject {
+    enum ModeChoice: String, CaseIterable, Identifiable {
+        case fixed = "Same distance"
+        case climb = "Climb the ladder"
+        case ladder = "Ladder 3–30 ft"
+        case random = "Random 5–25 ft"
+        case round = "18 holes"
+        var id: String { rawValue }
+        var isRound: Bool { self == .round }
+    }
+
+    @Published var modeChoice: ModeChoice = .fixed { didSet { if modeChoice != oldValue { applyMode() } } }
+    @Published private(set) var holeTargetM: Double
+    @Published private(set) var stimpFt: Double
+    @Published private(set) var lastPutt: DrillPutt?
+    @Published private(set) var lastGreenPutt: GreenPutt?
+    /// The round's result headline, worked out when the putt was played (the hole may have moved on since).
+    @Published private(set) var lastGreenHeadline = ""
+    @Published private(set) var rejection: String?
+    @Published private(set) var rolling = false
+    @Published private(set) var trackerState: BallTracker.State?
+    @Published private(set) var stats: DrillStats?
+    @Published private(set) var isOpen = false
+    @Published private(set) var screenNote = ""
+    @Published private(set) var round: Round?
+    @Published private(set) var preparing: String?
+    @Published private(set) var climbCleared: Int?
+    @Published private(set) var climbBest: Int?
+    @Published private(set) var saveNote: String?
+    @Published var gridVisible = true { didSet { renderer?.slopeGridVisible = gridVisible; UserDefaults.standard.set(!gridVisible, forKey: "play.gridHidden") } }
+
+    private var drill: DistanceDrill
+    private var renderer: GreenRenderer?
+    private(set) var window: NSWindow?
+    private var resetPending = false
+    private var store = SessionStore()
+
+    init() {
+        let d = UserDefaults.standard
+        let fixedFt = d.double(forKey: "drill.fixedFt") > 0 ? d.double(forKey: "drill.fixedFt") : 10
+        let stimp = d.double(forKey: "drill.stimpFt") > 0 ? d.double(forKey: "drill.stimpFt") : 10
+        drill = DistanceDrill(mode: .fixed(distanceM: Units.meters(fromFeet: fixedFt)), stimpFt: stimp,
+                              seed: UInt64(Date().timeIntervalSince1970))
+        stimpFt = stimp
+        holeTargetM = drill.currentTargetM
+        climbBest = d.integer(forKey: "drill.climbBest") > 0 ? d.integer(forKey: "drill.climbBest") : nil
+        gridVisible = !d.bool(forKey: "play.gridHidden")
+    }
+
+    // MARK: Window
+
+    func openTV() {
+        guard window == nil else { window?.orderFront(nil); return }
+        let r = SceneKitGreen()
+        r.slopeGridVisible = gridVisible
+        renderer = r
+        let w: NSWindow
+        if let tv = Displays.external {
+            w = TVWindow(contentRect: tv.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            w.setFrame(tv.frame, display: false)
+            w.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
+            screenNote = "On \(tv.localizedName)."
+        } else {
+            let main = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+            w = NSWindow(contentRect: NSRect(x: main.minX + 40, y: main.minY + 40, width: 1280, height: 720),
+                         styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
+            w.title = "Putt In Work: green"
+            screenNote = "No TV found: the green opened in a window. Plug in the TV and open it again to go full screen there."
+        }
+        w.isReleasedWhenClosed = false
+        w.backgroundColor = .black
+        let container = NSView(frame: NSRect(origin: .zero, size: w.frame.size))
+        container.wantsLayer = true
+        r.view.frame = container.bounds
+        r.view.autoresizingMask = [.width, .height]
+        container.addSubview(r.view)
+        let hud = NSHostingView(rootView: TVHUD(play: self))
+        hud.frame = container.bounds
+        hud.autoresizingMask = [.width, .height]
+        container.addSubview(hud)
+        w.contentView = container
+        w.orderFront(nil)
+        window = w
+        isOpen = true
+        if modeChoice.isRound, round == nil { startRound() } else { showCurrent() }
+    }
+
+    func closeTV() {
+        window?.orderOut(nil)
+        window?.close()
+        window = nil
+        renderer = nil
+        isOpen = false
+        rolling = false
+        screenNote = ""
+    }
+
+    // MARK: Input from the tracker
+
+    func trackerStateChanged(_ s: BallTracker.State) {
+        let was = trackerState
+        trackerState = s
+        if s == .ready, was != .ready { rejection = nil }
+        // A new ball down after a putt: next hole, or the next putt from where the last one stopped.
+        if s == .ready, was != .ready { nextPuttIfPending() }
+    }
+
+    private func nextPuttIfPending() {
+        guard resetPending, !rolling, preparing == nil, trackerState == .ready else { return }
+        if let r = round, modeChoice.isRound, r.holeDone {
+            if !r.isFinished { nextRoundHole() }
+            return
+        }
+        showCurrent()
+    }
+
+    func shot(_ report: ShotReport) {
+        guard isOpen, let rend = renderer, preparing == nil else { return }
+        guard let m = report.measurement else {
+            rejection = report.rejection ?? "Re-hit: that putt couldn't be read."
+            return
+        }
+        if rolling { return }
+        rejection = nil
+        if modeChoice.isRound {
+            guard var r = round else { return }
+            if r.holeDone {
+                rejection = r.isFinished ? "Round over. Press Return for a new course." : "Hole done. Press Return for the next hole."
+                return
+            }
+            let aimOffset = r.aimOffsetM
+            let green = r.green
+            let hole = r.holeIndex + 1
+            guard let p = r.play(m) else { return }
+            round = r
+            let headline = greenResultText(p)
+            rolling = true
+            resetPending = true
+            lastGreenPutt = nil
+            store.add(PuttRecord(green: p, hole: hole, green: green, aimOffsetM: aimOffset))
+            saveNote = store.lastError
+            rend.play(p.roll) { [weak self] in
+                guard let self else { return }
+                self.rolling = false
+                self.lastGreenPutt = p
+                self.lastGreenHeadline = headline
+                self.nextPuttIfPending()
+            }
+            return
+        }
+        let wasClimb = drill.climbRung != nil
+        let putt = drill.play(m)
+        store.add(PuttRecord(drill: putt, mode: modeName, stimpFt: stimpFt))
+        saveNote = store.lastError
+        climbCleared = nil
+        if wasClimb, Self.climbJustCleared(drill), let s = drill.lastClimbScore {
+            climbCleared = s
+            if climbBest.map({ s < $0 }) ?? true {
+                climbBest = s
+                UserDefaults.standard.set(s, forKey: "drill.climbBest")
+            }
+        }
+        rolling = true
+        resetPending = true
+        lastPutt = nil
+        rend.play(putt.roll) { [weak self] in
+            guard let self else { return }
+            self.rolling = false
+            self.lastPutt = putt
+            self.stats = self.drill.stats
+            self.nextPuttIfPending()
+        }
+    }
+
+    /// The climb just finished if the last putt was on the top rung and made the zone.
+    private static func climbJustCleared(_ d: DistanceDrill) -> Bool {
+        guard case .climb(let ds) = d.mode, let last = d.putts.last, let top = ds.last else { return false }
+        return abs(last.targetM - top) < 1e-6 && DistanceDrill.inClimbZone(last)
+    }
+
+    // MARK: Controls (Mac panel and keys)
+
+    /// Return / Page Down: next hole (drill: next target; round: next hole once this one is done).
+    func skip() {
+        guard !rolling, preparing == nil else { return }
+        if modeChoice.isRound {
+            guard let r = round else { startRound(); return }
+            if r.isFinished { startRound(); return }
+            if r.holeDone { nextRoundHole(); return }
+            if resetPending { showCurrent() }
+            return
+        }
+        if resetPending { showCurrent(); return }
+        drill.advance()
+        climbCleared = nil
+        showCurrent()
+    }
+
+    /// Round: give up on this hole (scored as a pick-up) and go on.
+    func pickUp() {
+        guard modeChoice.isRound, !rolling, preparing == nil, let r = round, !r.holeDone else { return }
+        nextRoundHole()
+    }
+
+    func changeTarget(byFt d: Double) {
+        guard case .fixed = drill.mode, !modeChoice.isRound, !rolling else { return }
+        drill.nudgeFixedTarget(byM: Units.meters(fromFeet: d))
+        UserDefaults.standard.set(Units.feet(fromMeters: drill.currentTargetM).rounded(), forKey: "drill.fixedFt")
+        showCurrent()
+    }
+
+    var canChangeTarget: Bool { modeChoice == .fixed }
+    var canChangeStimp: Bool { !modeChoice.isRound }
+
+    func changeStimp(by d: Double) { setStimp(stimpFt + d) }
+
+    func setStimp(_ v: Double) {
+        guard !rolling, canChangeStimp else { return }
+        stimpFt = min(30, max(4, (v * 2).rounded() / 2))
+        drill.stimpFt = stimpFt
+        UserDefaults.standard.set(stimpFt, forKey: "drill.stimpFt")
+        showCurrent()
+    }
+
+    /// ←/→: in a round, aim half a cup left or right; in the drill, green speed.
+    func arrow(left: Bool) {
+        if modeChoice.isRound {
+            guard var r = round, !rolling, !r.holeDone else { return }
+            r.moveAim(leftByM: (left ? 1 : -1) * Cup.radiusM)
+            round = r
+            renderer?.setAim(r.aimPoint)
+        } else {
+            changeStimp(by: left ? -0.5 : 0.5)
+        }
+    }
+
+    func resetAim() {
+        guard var r = round, modeChoice.isRound, !rolling else { return }
+        r.resetAim()
+        round = r
+        renderer?.setAim(r.aimPoint)
+    }
+
+    func newSession() {
+        drill.clearSession()
+        stats = nil
+        lastPutt = nil
+        lastGreenPutt = nil
+        rejection = nil
+        climbCleared = nil
+        store = SessionStore()
+        if modeChoice.isRound { startRound() } else { showCurrent() }
+    }
+
+    func openSessionsFolder() { SessionStore.openFolder() }
+
+    private func applyMode() {
+        climbCleared = nil
+        rejection = nil
+        switch modeChoice {
+        case .fixed:
+            let ft = UserDefaults.standard.double(forKey: "drill.fixedFt")
+            drill.mode = .fixed(distanceM: Units.meters(fromFeet: ft > 0 ? ft : 10))
+        case .ladder:
+            drill.mode = .standardLadder
+        case .climb:
+            drill.mode = .climbLadder
+        case .random:
+            drill.mode = .random(minM: Units.meters(fromFeet: 5), maxM: Units.meters(fromFeet: 25))
+        case .round:
+            if round == nil { startRound(); return }
+        }
+        if !rolling { showCurrent() }
+    }
+
+    // MARK: Round
+
+    func startRound() {
+        guard preparing == nil else { return }
+        preparing = "Building 18 greens…"
+        let stimp = stimpFt
+        let seed = UInt64(Date().timeIntervalSince1970 * 1000) & 0xFFFF_FFFF
+        lastGreenPutt = nil
+        Task { [weak self] in
+            let r = await Task.detached(priority: .userInitiated) { Round(course: Course.generated(seed: seed, stimpFt: stimp)) }.value
+            guard let self else { return }
+            self.round = r
+            self.preparing = nil
+            self.showCurrent()
+        }
+    }
+
+    private func nextRoundHole() {
+        guard let r0 = round, preparing == nil else { return }
+        preparing = "Next green…"
+        Task { [weak self] in
+            let r = await Task.detached(priority: .userInitiated) { var r = r0; r.nextHole(); return r }.value
+            guard let self else { return }
+            self.round = r
+            self.preparing = nil
+            self.showCurrent()
+        }
+    }
+
+    // MARK: Scene
+
+    private func showCurrent() {
+        resetPending = false
+        guard let rend = renderer else { holeTargetM = drill.currentTargetM; return }
+        if modeChoice.isRound {
+            guard let r = round else { return }
+            rend.zoneRadiusM = nil
+            rend.load(green: r.green, id: "course-\(r.course.seed)-\(r.holeIndex)")
+            rend.place(ball: r.ball, cup: r.cup, aim: r.aimPoint)
+        } else {
+            holeTargetM = drill.currentTargetM
+            rend.load(green: Self.practiceGreen, id: "practice")
+            let cup = Vec2(drill.currentTargetM, 0)
+            rend.zoneRadiusM = drill.climbRung != nil ? DistanceDrill.climbZoneM(forDistanceM: drill.currentTargetM) : nil
+            rend.place(ball: .zero, cup: cup, aim: cup)
+        }
+    }
+
+    /// Flat practice green for the drill: ball at the origin, holes out to 60 ft along +x.
+    static let practiceGreen: Green = {
+        let lo = Vec2(-3, -4.5), hi = Vec2(21, 4.5), rc = 3.0
+        var outline: [Vec2] = []
+        let corners = [(Vec2(hi.x - rc, hi.y - rc), 0.0), (Vec2(lo.x + rc, hi.y - rc), Double.pi / 2),
+                       (Vec2(lo.x + rc, lo.y + rc), Double.pi), (Vec2(hi.x - rc, lo.y + rc), 1.5 * Double.pi)]
+        for (c, a0) in corners {
+            for k in 0...8 { outline.append(c + Vec2.unit(angleRad: a0 + Double(k) / 8 * Double.pi / 2) * rc) }
+        }
+        let m = GreenGenerator.marginM
+        let grid = HeightGrid(min: lo - Vec2(m, m), max: hi + Vec2(m, m), cellSizeM: 0.5) { _ in 0 }
+        return Green(name: "Practice green", seed: 7, stimpFt: 10, outline: outline, heights: grid, cups: [])
+    }()
+
+    // MARK: Text
+
+    var modeName: String {
+        switch modeChoice {
+        case .fixed: return "fixed"
+        case .climb: return "climb"
+        case .ladder: return "ladder"
+        case .random: return "random"
+        case .round: return "round"
+        }
+    }
+
+    var targetText: String {
+        if modeChoice.isRound, let r = round { return Self.distanceText(r.distanceToCupM) }
+        return "\(Int(Units.feet(fromMeters: holeTargetM).rounded())) ft"
+    }
+
+    var statusText: String {
+        if let p = preparing { return p }
+        if rolling { return "Rolling…" }
+        if modeChoice.isRound, let r = round, r.holeDone {
+            return r.isFinished ? "Round over · Return = new course" : "Put a ball down for the next hole"
+        }
+        switch trackerState {
+        case nil, .learning?: return "Learning the mat…"
+        case .searching?: return "Place a ball"
+        case .ready?: return "Ready"
+        case .tracking?: return "Tracking…"
+        }
+    }
+
+    var statusColor: Color {
+        if preparing != nil || rolling { return .yellow }
+        switch trackerState {
+        case .ready?: return .green
+        case .tracking?: return .yellow
+        default: return .white
+        }
+    }
+
+    /// Lines under the big distance: what the golfer needs to read the putt.
+    var infoLines: [String] {
+        if modeChoice.isRound {
+            guard let r = round else { return [] }
+            var l = ["Hole \(r.holeIndex + 1) of \(r.course.holes.count) · Par \(r.hole.par) · Stroke \(r.strokes.last.map { $0 + (r.holeDone ? 0 : 1) } ?? 1)"]
+            let rise = r.riseToCupM
+            let riseIn = Units.inches(fromMeters: abs(rise))
+            l.append(riseIn < 0.5 ? "Level" : String(format: "%.0f in %@", riseIn, rise > 0 ? "uphill" : "downhill"))
+            if gridVisible {
+                let plays = FeelDistance.playsLikeM(pathM: r.distanceToCupM, riseM: rise, stimpFt: r.green.stimpFt)
+                l.append("Plays like " + Self.distanceText(plays))
+            }
+            let off = r.aimOffsetM
+            if abs(off) > 0.005 {
+                let cups = abs(off) / Cup.radiusM / 2
+                l.append(String(format: "Aim %g cup%@ %@", (cups * 2).rounded() / 2, cups > 0.75 ? "s" : "", off > 0 ? "left" : "right"))
+            }
+            return l
+        }
+        var l = [String(format: "to the hole · stimp %g", stimpFt)]
+        if let c = drill.climbRung {
+            l.append("Rung \(c.index + 1) of \(c.count) · stop within " + Self.lengthText(DistanceDrill.climbZoneM(forDistanceM: holeTargetM)))
+        }
+        return l
+    }
+
+    /// Top right: session numbers.
+    var statsLines: [String] {
+        if modeChoice.isRound {
+            guard let r = round else { return [] }
+            let card = r.scorecard
+            guard !card.isEmpty else { return [] }
+            let tp = r.toPar
+            return ["\(tp == 0 ? "E" : (tp > 0 ? "+\(tp)" : "\(tp)")) thru \(card.count)",
+                    "\(card.reduce(0) { $0 + $1.strokes }) putts"]
+        }
+        var l: [String] = []
+        if drill.climbRung != nil {
+            l.append("This climb: \(drill.climbPutts) putt\(drill.climbPutts == 1 ? "" : "s")")
+            if let b = climbBest { l.append("Best climb: \(b) putts") }
+        }
+        guard let s = stats else { return l }
+        l += ["\(s.count) putt\(s.count == 1 ? "" : "s") · \(s.holed) holed",
+              "Avg leave " + Self.lengthText(s.averageLeaveM),
+              String(format: "Inside 3 ft %.0f%%", s.insideThreeFeet * 100)]
+        if s.count >= 2 {
+            l.append("Avg " + Self.lengthText(s.meanLongM) + (s.meanLongM >= 0 ? " long" : " short")
+                     + " · spread ±" + Self.lengthText(s.longSpreadM))
+            l.append(String(format: "Start line spread ±%.1f°", Units.degrees(fromRadians: s.startLineSpreadRad)))
+        }
+        return l
+    }
+
+    /// "7 in", "2 ft 3 in", rounded to the inch.
+    static func lengthText(_ m: Double) -> String {
+        let inches = Int(Units.inches(fromMeters: abs(m)).rounded())
+        if inches < 12 { return "\(inches) in" }
+        return inches % 12 == 0 ? "\(inches / 12) ft" : "\(inches / 12) ft \(inches % 12) in"
+    }
+
+    /// Feet for longer putts, feet and inches inside 10 ft.
+    static func distanceText(_ m: Double) -> String {
+        let ft = Units.feet(fromMeters: m)
+        return ft >= 10 ? "\(Int(ft.rounded())) ft" : lengthText(m)
+    }
+
+    static func resultText(_ p: DrillPutt) -> String {
+        if p.holed { return "Holed!" }
+        let along = Units.inches(fromMeters: p.longM)
+        let side = Units.inches(fromMeters: p.leftM)
+        var parts: [String] = []
+        if abs(along) >= 0.5 { parts.append(lengthText(p.longM) + (along > 0 ? " long" : " short")) }
+        if abs(side) >= 0.5 { parts.append(lengthText(p.leftM) + (side > 0 ? " left" : " right")) }
+        return parts.isEmpty ? "Lip!" : parts.joined(separator: ", ")
+    }
+
+    static func resultColor(_ p: DrillPutt) -> Color {
+        if p.holed { return .green }
+        return p.leaveM <= Units.meters(fromFeet: 3) ? Color(red: 0.6, green: 1, blue: 0.6) : .orange
+    }
+
+    var climbText: String? {
+        guard drill.climbRung != nil, let p = lastPutt else { return nil }
+        if let s = climbCleared { return "Ladder cleared in \(s) putts!" + (climbBest == s ? " Best yet." : "") }
+        return DistanceDrill.inClimbZone(p) ? "In the zone: up a rung" : "Outside the zone: go again"
+    }
+
+    /// The round's result card headline.
+    private func greenResultText(_ p: GreenPutt) -> String {
+        guard let r = round else { return "" }
+        if p.holed, let s = r.strokes.last {
+            let d = s - r.hole.par
+            switch d {
+            case ..<(-1): return "Holed! \(d) under par"
+            case -1: return "Holed! Birdie"
+            case 0: return "Holed! Par"
+            case 1: return "Holed · Bogey"
+            case 2: return "Holed · Double bogey"
+            default: return "Holed · +\(d)"
+            }
+        }
+        if r.holeDone { return "Picked up" }
+        let toCup = p.cup - p.from
+        let rest = p.roll.finalPosition - p.cup
+        let u = toCup.normalized, n = Vec2(-u.y, u.x)
+        let along = rest.dot(u), side = rest.dot(n)
+        var parts: [String] = []
+        if abs(Units.inches(fromMeters: along)) >= 0.5 { parts.append(Self.lengthText(along) + (along > 0 ? " long" : " short")) }
+        if abs(Units.inches(fromMeters: side)) >= 0.5 { parts.append(Self.lengthText(side) + (side > 0 ? " left" : " right")) }
+        var t = parts.isEmpty ? "Lip!" : parts.joined(separator: ", ")
+        if p.outOfBounds { t += " · off the green, +1" }
+        return t
+    }
+
+    static func greenResultColor(_ p: GreenPutt) -> Color {
+        if p.holed { return .green }
+        if p.outOfBounds { return Color(red: 1, green: 0.45, blue: 0.4) }
+        return p.leaveM <= Units.meters(fromFeet: 3) ? Color(red: 0.6, green: 1, blue: 0.6) : .orange
+    }
+
+    static func startLineText(_ rad: Double) -> String {
+        let deg = Units.degrees(fromRadians: rad)
+        if abs(deg) < 0.05 { return "0.0°" }
+        return String(format: "%.1f° %@", abs(deg), deg > 0 ? "L" : "R")
+    }
+}
+
+/// Borderless full-screen window on the TV that can still take keys.
+final class TVWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+}

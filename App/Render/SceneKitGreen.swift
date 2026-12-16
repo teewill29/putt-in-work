@@ -2,10 +2,10 @@ import AppKit
 import PuttCore
 import SceneKit
 
-/// The flat practice green in SceneKit (SPEC.md "Look on the TV"): grid every foot (heavier
-/// every 5 ft), cup and flag, the ball rolling with its real speed, the path left on the green.
-/// Camera behind the ball looking at the hole. Our own look; GSPro is only the reference for
-/// the conventions.
+/// The green in SceneKit, aiming at realism (SPEC.md Phase 2 decisions): height-mapped turf with
+/// a grass texture, mowing stripes, collar and rough, physically based lighting with soft sun
+/// shadows, a dimpled ball, cup with liner, flagstick, a tree line on the horizon. Optional
+/// slope grid with dashes flowing downhill. Camera behind the ball looking at the hole.
 @MainActor
 final class SceneKitGreen: GreenRenderer {
     let scnView: SCNView
@@ -13,233 +13,474 @@ final class SceneKitGreen: GreenRenderer {
 
     private let scene = SCNScene()
     private let camera = SCNNode()
+    private let sun = SCNNode()
     private let ball = SCNNode()       // position on the green
     private let ballSpin = SCNNode()   // rolling rotation
-    private let cup = SCNNode()        // cup + flag
-    private var green: SCNNode?
+    private let cupNode = SCNNode()
+    private let flagNode = SCNNode()
+    private let aimNode = SCNNode()
+    private var terrain: SCNNode?
+    private var gridNode: SCNNode?
     private var aimLine: SCNNode?
     private var trail: SCNNode?
-    private var targetM = 3.0
+    private var floorNode = SCNNode()
+    private var green: Green?
+    private var greenID = ""
+    private var ballPos = Vec2.zero
+    private var cupPos = Vec2.zero
+    private var flowing = false
+    private var gridFlows = false
 
-    private static let foot = Units.metersPerFoot
+    private let zoneNode = SCNNode()
+    var zoneRadiusM: Double? {
+        didSet {
+            guard let r = zoneRadiusM else { zoneNode.isHidden = true; return }
+            let tube = SCNTube(innerRadius: CGFloat(r - 0.012), outerRadius: CGFloat(r + 0.012), height: 0.002)
+            tube.radialSegmentCount = 96
+            tube.firstMaterial = Self.unlit(NSColor(white: 1, alpha: 0.55))
+            tube.firstMaterial?.writesToDepthBuffer = false
+            zoneNode.geometry = tube
+            zoneNode.renderingOrder = 4
+            zoneNode.isHidden = false
+        }
+    }
+
+    var slopeGridVisible = true {
+        didSet { gridNode?.isHidden = !slopeGridVisible; updateRenderLoop() }
+    }
 
     init() {
         scnView = SCNView(frame: .zero, options: nil)
         scnView.scene = scene
-        scnView.antialiasingMode = .multisampling4X
+        let scale = NSScreen.main?.backingScaleFactor ?? 1
+        scnView.antialiasingMode = scale > 1 ? .multisampling2X : .multisampling4X
         scnView.preferredFramesPerSecond = 60
         scnView.rendersContinuously = false
         scnView.allowsCameraControl = false
-        scnView.backgroundColor = NSColor(calibratedRed: 0.42, green: 0.62, blue: 0.86, alpha: 1)
-        scene.background.contents = Self.skyImage()
+        scnView.backgroundColor = NSColor(calibratedRed: 0.55, green: 0.72, blue: 0.92, alpha: 1)
+        let sky = Textures.sky()
+        scene.background.contents = sky
+        scene.lightingEnvironment.contents = sky
+        scene.lightingEnvironment.intensity = 1.3
 
         let cam = SCNCamera()
-        cam.fieldOfView = 36
-        cam.zNear = 0.03
-        cam.zFar = 300
+        cam.fieldOfView = 40
+        cam.zNear = 0.02
+        cam.zFar = 400
         camera.camera = cam
         scene.rootNode.addChildNode(camera)
 
-        let ambient = SCNNode()
-        ambient.light = SCNLight()
-        ambient.light!.type = .ambient
-        ambient.light!.intensity = 550
-        scene.rootNode.addChildNode(ambient)
-        let sun = SCNNode()
-        sun.light = SCNLight()
-        sun.light!.type = .directional
-        sun.light!.intensity = 750
-        sun.eulerAngles = SCNVector3(-1.0, 0.5, 0)
+        // Sun: high, a little behind and to the side, soft shadows.
+        let light = SCNLight()
+        light.type = .directional
+        light.intensity = 2200
+        light.color = NSColor(calibratedRed: 1, green: 0.97, blue: 0.9, alpha: 1)
+        light.castsShadow = true
+        light.automaticallyAdjustsShadowProjection = true
+        light.maximumShadowDistance = 30
+        light.shadowCascadeCount = 2
+        light.shadowMapSize = CGSize(width: 2048, height: 2048)
+        light.shadowSampleCount = 8
+        light.shadowRadius = 3
+        light.shadowColor = NSColor(white: 0, alpha: 0.5)
+        light.shadowMode = .forward
+        sun.light = light
+        sun.eulerAngles = SCNVector3(-0.95, 0.6, 0)
         scene.rootNode.addChildNode(sun)
 
-        // Surroundings: darker rough out to the horizon.
+        // Distant rough and a ring of trees on the horizon.
         let floor = SCNFloor()
         floor.reflectivity = 0
-        let fm = SCNMaterial()
-        fm.diffuse.contents = NSColor(calibratedRed: 0.13, green: 0.33, blue: 0.14, alpha: 1)
-        fm.lightingModel = .lambert
+        let fm = Self.turfMaterial(tint: NSColor(calibratedRed: 0.62, green: 0.74, blue: 0.48, alpha: 1), tileM: 1.5)
         floor.materials = [fm]
-        let floorNode = SCNNode(geometry: floor)
-        floorNode.position = SCNVector3(0, -0.004, 0)
+        floorNode = SCNNode(geometry: floor)
         scene.rootNode.addChildNode(floorNode)
+        let trees = SCNCylinder(radius: 110, height: 26)
+        trees.radialSegmentCount = 96
+        let tm = SCNMaterial()
+        tm.diffuse.contents = Textures.treeLine()
+        tm.diffuse.wrapS = .repeat
+        tm.diffuse.contentsTransform = SCNMatrix4MakeScale(4, 1, 1)
+        tm.lightingModel = .constant
+        tm.isDoubleSided = true
+        tm.transparencyMode = .aOne
+        tm.writesToDepthBuffer = false
+        trees.materials = [tm, Self.clear(), Self.clear()]
+        let treeNode = SCNNode(geometry: trees)
+        treeNode.position = SCNVector3(0, 10, 0)
+        treeNode.renderingOrder = -10
+        scene.rootNode.addChildNode(treeNode)
 
-        // Ball: white with a dark line around it so the roll shows.
+        // Ball: white, dimpled, a soft sheen.
         let sphere = SCNSphere(radius: CGFloat(Ball.radiusM))
-        sphere.segmentCount = 36
+        sphere.segmentCount = 48
         let bm = SCNMaterial()
-        bm.diffuse.contents = Self.ballImage()
-        bm.specular.contents = NSColor(white: 0.6, alpha: 1)
-        bm.shininess = 0.4
-        bm.lightingModel = .blinn
+        bm.lightingModel = .physicallyBased
+        bm.diffuse.contents = NSColor(white: 0.96, alpha: 1)
+        bm.roughness.contents = NSNumber(value: 0.32)
+        bm.metalness.contents = NSNumber(value: 0)
+        bm.normal.contents = Textures.ballDimples()
+        bm.normal.intensity = 0.8
         sphere.materials = [bm]
         ballSpin.geometry = sphere
+        ballSpin.castsShadow = true
         ballSpin.position = SCNVector3(0, CGFloat(Ball.radiusM), 0)
         ball.addChildNode(ballSpin)
-        let shadow = SCNNode(geometry: SCNPlane(width: CGFloat(Ball.diameterM * 1.7), height: CGFloat(Ball.diameterM * 1.7)))
-        let sm = SCNMaterial()
-        sm.diffuse.contents = Self.blobShadowImage()
-        sm.lightingModel = .constant
-        sm.writesToDepthBuffer = false
-        shadow.geometry!.materials = [sm]
-        shadow.eulerAngles.x = -.pi / 2
-        shadow.position = SCNVector3(0.006, 0.0015, 0.004)
-        ball.addChildNode(shadow)
         scene.rootNode.addChildNode(ball)
 
-        // Cup: dark hole with a white liner edge, flagstick 7 ft, flag.
-        let hole = SCNNode(geometry: SCNCylinder(radius: CGFloat(Cup.radiusM), height: 0.002))
-        hole.geometry!.firstMaterial = Self.flat(NSColor(white: 0.04, alpha: 1))
-        hole.position = SCNVector3(0, 0.0008, 0)
-        cup.addChildNode(hole)
-        let liner = SCNNode(geometry: SCNTube(innerRadius: CGFloat(Cup.radiusM - 0.006), outerRadius: CGFloat(Cup.radiusM), height: 0.002))
-        liner.geometry!.firstMaterial = Self.flat(NSColor(white: 0.92, alpha: 1))
-        liner.position = SCNVector3(0, 0.0012, 0)
-        cup.addChildNode(liner)
+        // Cup: decal following the slope, a dark shaft beneath it.
+        let decal = SCNNode(geometry: SCNCylinder(radius: CGFloat(Cup.radiusM + 0.004), height: 0.001))
+        let dm = SCNMaterial()
+        dm.diffuse.contents = Textures.cupDecal()
+        dm.lightingModel = .constant
+        decal.geometry!.materials = [dm, dm, dm]
+        decal.position = SCNVector3(0, 0.0015, 0)
+        cupNode.addChildNode(decal)
+        zoneNode.position = SCNVector3(0, 0.003, 0)
+        zoneNode.isHidden = true
+        cupNode.addChildNode(zoneNode)
+        scene.rootNode.addChildNode(cupNode)
+
+        // Flagstick 7 ft, flag.
         let stickH = 2.13
-        let stick = SCNNode(geometry: SCNCylinder(radius: 0.0065, height: CGFloat(stickH)))
-        stick.geometry!.firstMaterial = Self.lit(NSColor(calibratedRed: 0.98, green: 0.86, blue: 0.2, alpha: 1))
+        let stick = SCNNode(geometry: SCNCylinder(radius: 0.0063, height: CGFloat(stickH)))
+        stick.geometry!.firstMaterial = Self.pbr(NSColor(calibratedRed: 0.97, green: 0.85, blue: 0.18, alpha: 1), rough: 0.4)
         stick.position = SCNVector3(0, CGFloat(stickH / 2), 0)
-        cup.addChildNode(stick)
+        stick.castsShadow = true
+        flagNode.addChildNode(stick)
         let flag = SCNNode(geometry: SCNPlane(width: 0.5, height: 0.34))
-        let flagM = Self.lit(NSColor(calibratedRed: 0.86, green: 0.1, blue: 0.12, alpha: 1))
+        let flagM = Self.pbr(NSColor(calibratedRed: 0.85, green: 0.08, blue: 0.1, alpha: 1), rough: 0.8)
         flagM.isDoubleSided = true
         flag.geometry!.firstMaterial = flagM
-        flag.position = SCNVector3(-0.25, CGFloat(stickH - 0.19), 0)
-        flag.eulerAngles.y = 0.35
-        cup.addChildNode(flag)
-        scene.rootNode.addChildNode(cup)
+        flag.pivot = SCNMatrix4MakeTranslation(0.25, 0, 0)
+        flag.position = SCNVector3(0, CGFloat(stickH - 0.19), 0)
+        flag.castsShadow = true
+        flag.runAction(.repeatForever(.sequence([.rotateTo(x: 0, y: 0.5, z: 0, duration: 1.6, usesShortestUnitArc: true),
+                                                 .rotateTo(x: 0, y: 0.15, z: 0, duration: 1.9, usesShortestUnitArc: true)])))
+        flagNode.addChildNode(flag)
+        scene.rootNode.addChildNode(flagNode)
 
-        setUp(targetM: Units.meters(fromFeet: 10), stimpFt: 10)
+        // Aim marker: a small white disc with a ring, like a sim's aim point.
+        let aimDisc = SCNNode(geometry: SCNTube(innerRadius: 0.035, outerRadius: 0.05, height: 0.002))
+        aimDisc.geometry!.firstMaterial = Self.unlit(NSColor(white: 1, alpha: 0.9))
+        aimNode.addChildNode(aimDisc)
+        let aimDot = SCNNode(geometry: SCNCylinder(radius: 0.012, height: 0.002))
+        aimDot.geometry!.firstMaterial = Self.unlit(NSColor(white: 1, alpha: 0.9))
+        aimNode.addChildNode(aimDot)
+        scene.rootNode.addChildNode(aimNode)
     }
 
     // MARK: GreenRenderer
 
-    func setUp(targetM: Double, stimpFt: Double) {
-        self.targetM = targetM
-        ball.removeAllActions()
-        ballSpin.removeAllActions()
-        ball.position = Self.scn(.zero)
-        ball.isHidden = false
-        ballSpin.rotation = SCNVector4(0, 1, 0, 0)
-        ballSpin.position = SCNVector3(0, CGFloat(Ball.radiusM), 0)
-        cup.position = Self.scn(Vec2(targetM, 0))
+    func load(green g: Green, id: String) {
+        guard id != greenID else { return }
+        greenID = id
+        green = g
+        terrain?.removeFromParentNode()
+        gridNode?.removeFromParentNode()
         trail?.removeFromParentNode()
         trail = nil
-        buildGreen(targetM: targetM)
-        aimLine?.removeFromParentNode()
-        aimLine = Self.ribbon([Vec2(0.05, 0), Vec2(targetM - Cup.radiusM - 0.03, 0)], width: 0.008,
-                              color: NSColor(white: 1, alpha: 0.35), height: 0.0016)
-        scene.rootNode.addChildNode(aimLine!)
-        placeCamera(targetM: targetM)
+        let t = buildTerrain(g)
+        scene.rootNode.addChildNode(t.node)
+        terrain = t.node
+        floorNode.position = SCNVector3(0, CGFloat(t.baseHeight - 0.01), 0)
+        let grid = buildSlopeGrid(g)
+        grid.isHidden = !slopeGridVisible
+        scene.rootNode.addChildNode(grid)
+        gridNode = grid
+        updateRenderLoop()
+    }
+
+    func place(ball b: Vec2, cup c: Vec2, aim: Vec2) {
+        ballPos = b
+        cupPos = c
+        ball.removeAllActions()
+        ball.isHidden = false
+        ballSpin.position = SCNVector3(0, CGFloat(Ball.radiusM), 0)
+        ball.position = pos(b)
+        trail?.removeFromParentNode()
+        trail = nil
+        cupNode.position = pos(c)
+        orient(cupNode, at: c)
+        flagNode.position = pos(c)
+        setAim(aim)
+        placeCamera()
         scnView.setNeedsDisplay(scnView.bounds)
     }
 
-    func play(_ putt: DrillPutt, done: @escaping () -> Void) {
-        let samples = putt.roll.samples
-        guard let last = samples.last, last.timeSec > 0 else { done(); return }
+    func setAim(_ aim: Vec2) {
+        aimNode.position = pos(aim, 0.002)
+        orient(aimNode, at: aim)
+        aimNode.isHidden = (aim - cupPos).length < 0.005
+        aimLine?.removeFromParentNode()
+        let d = aim - ballPos
+        let len = d.length
+        guard len > 0.2 else { aimLine = nil; return }
+        let u = d / len
+        var pts: [Vec2] = []
+        var s = 0.12
+        while s < len - 0.06 { pts.append(ballPos + u * s); s += 0.1 }
+        aimLine = ribbon(pts, width: 0.008, color: NSColor(white: 1, alpha: 0.45), lift: 0.003)
+        scene.rootNode.addChildNode(aimLine!)
+        scnView.setNeedsDisplay(scnView.bounds)
+    }
+
+    func play(_ roll: RollResult, done: @escaping () -> Void) {
+        let samples = roll.samples
+        guard let last = samples.last, last.timeSec > 0, let g = green else { done(); return }
         aimLine?.removeFromParentNode()
         aimLine = nil
-        // Precompute path length at each sample for the rolling rotation.
+        aimNode.isHidden = true
         var cum = [0.0]
         for i in 1..<samples.count { cum.append(cum[i - 1] + (samples[i].position - samples[i - 1].position).length) }
         let s = cum
-        let dir = Vec2.unit(angleRad: putt.startLineRad)
-        let d3 = Self.scn(dir)
-        // Rolling: rotate about up × direction by distance / radius.
-        let axis = SCNVector3(-d3.z, 0, d3.x)
         let times = samples.map(\.timeSec)
         let positions = samples.map(\.position)
-        let duration = last.timeSec
+        let heights = positions.map { g.height(at: $0) }
         let r = Ball.radiusM
-        let roll = SCNAction.customAction(duration: duration) { node, elapsed in
+        // Rolling axis follows the direction of travel.
+        let axes: [SCNVector3] = positions.indices.map { i in
+            let a = positions[max(0, i - 1)], b = positions[min(positions.count - 1, i + 1)]
+            let d = (b - a).normalized
+            // Rolling without slip spins about up × direction; direction (dx, dy) is scene (−dy, 0, −dx).
+            return SCNVector3(CGFloat(-d.x), 0, CGFloat(d.y))
+        }
+        let rollAction = SCNAction.customAction(duration: last.timeSec) { node, elapsed in
             let t = Double(elapsed)
-            var i = 0
             var lo = 0, hi = times.count - 1
             while lo < hi { let mid = (lo + hi + 1) / 2; if times[mid] <= t { lo = mid } else { hi = mid - 1 } }
-            i = min(lo, times.count - 2)
-            let span = max(times[i + 1] - times[i], 1e-9)
-            let f = min(1, max(0, (t - times[i]) / span))
+            let i = min(lo, times.count - 2)
+            let f = min(1, max(0, (t - times[i]) / max(times[i + 1] - times[i], 1e-9)))
             let p = positions[i] + (positions[i + 1] - positions[i]) * f
-            let dist = s[i] + (s[i + 1] - s[i]) * f
-            node.position = SCNVector3(CGFloat(-p.y), 0, CGFloat(-p.x))
-            node.childNodes.first?.rotation = SCNVector4(axis.x, axis.y, axis.z, CGFloat(dist / r))
+            let h = heights[i] + (heights[i + 1] - heights[i]) * f
+            node.position = SCNVector3(CGFloat(-p.y), CGFloat(h), CGFloat(-p.x))
+            let a = axes[i]
+            node.childNodes.first?.rotation = SCNVector4(a.x, a.y, a.z, CGFloat((s[i] + (s[i + 1] - s[i]) * f) / r))
         }
-        var actions: [SCNAction] = [roll]
-        if putt.holed {
-            let drop = SCNAction.customAction(duration: 0.18) { node, elapsed in
-                node.childNodes.first?.position = SCNVector3(0, CGFloat(r - 0.06 * Double(elapsed) / 0.18), 0)
-            }
-            actions += [drop, SCNAction.hide()]
+        var actions = [rollAction]
+        if roll.outcome == .holed {
+            actions.append(.customAction(duration: 0.2) { node, elapsed in
+                node.childNodes.first?.position = SCNVector3(0, CGFloat(r - 0.07 * Double(elapsed) / 0.2), 0)
+            })
+            actions.append(.hide())
         }
-        scnView.rendersContinuously = true
-        ball.runAction(SCNAction.sequence(actions)) { [weak self] in
+        flowing = true
+        updateRenderLoop()
+        ball.runAction(.sequence(actions)) { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
-                self.scnView.rendersContinuously = false
-                self.trail?.removeFromParentNode()
-                self.trail = Self.ribbon(positions, width: 0.012, color: NSColor(calibratedRed: 1, green: 0.85, blue: 0.2, alpha: 0.75),
-                                         height: 0.0018)
+                self.flowing = false
+                self.ballPos = roll.outcome == .holed ? self.cupPos : roll.finalPosition
+                self.trail = self.ribbon(positions, width: 0.01, color: NSColor(calibratedRed: 1, green: 0.85, blue: 0.25, alpha: 0.7),
+                                         lift: 0.002)
                 self.scene.rootNode.addChildNode(self.trail!)
+                self.updateRenderLoop()
                 self.scnView.setNeedsDisplay(self.scnView.bounds)
                 done()
             }
         }
     }
 
-    // MARK: Scene pieces
+    // MARK: Camera
 
-    private func buildGreen(targetM: Double) {
-        green?.removeFromParentNode()
-        let five = 5 * Self.foot
-        let x0 = -2 * five
-        let x1 = (ceil((targetM + Units.meters(fromFeet: 15)) / five)) * five
-        let halfW = 4 * five
-        let plane = SCNPlane(width: CGFloat(2 * halfW), height: CGFloat(x1 - x0))
-        plane.cornerRadius = CGFloat(min(halfW, (x1 - x0) / 2) * 0.6)
-        let m = SCNMaterial()
-        m.diffuse.contents = Self.gridTile()
-        m.diffuse.wrapS = .repeat
-        m.diffuse.wrapT = .repeat
-        m.diffuse.mipFilter = .linear
-        m.diffuse.maxAnisotropy = 8
-        m.diffuse.contentsTransform = SCNMatrix4MakeScale(CGFloat(2 * halfW / five), CGFloat((x1 - x0) / five), 1)
-        m.lightingModel = .lambert
-        plane.materials = [m]
-        let node = SCNNode(geometry: plane)
-        node.eulerAngles.x = -.pi / 2
-        node.position = Self.scn(Vec2((x0 + x1) / 2, 0))
-        scene.rootNode.addChildNode(node)
-        green = node
+    private func placeCamera() {
+        guard let g = green else { return }
+        let toCup = cupPos - ballPos
+        let d = max(0.6, toCup.length)
+        let u = toCup.length > 0.01 ? toCup / toCup.length : Vec2(1, 0)
+        let back = 1.0 + 0.11 * d
+        let up = 0.65 + 0.085 * d
+        let eye = ballPos - u * back
+        camera.position = pos(eye, up + max(g.height(at: eye), g.height(at: ballPos)))
+        let target = ballPos + u * (d * 0.58)
+        camera.look(at: pos(target))
     }
 
-    private func placeCamera(targetM: Double) {
-        let back = 1.1 + 0.12 * targetM
-        let height = 0.75 + 0.09 * targetM
-        camera.position = Self.scn(Vec2(-back, 0), height)
-        camera.look(at: Self.scn(Vec2(targetM * 0.55, 0)))
+    // MARK: Terrain
+
+    private func buildTerrain(_ g: Green) -> (node: SCNNode, baseHeight: Double) {
+        let grid = g.heights
+        let step = max(grid.cellSizeM, 0.25)
+        let lo = grid.origin, hi = grid.maxCorner
+        let nx = Int(((hi.x - lo.x) / step).rounded(.down)) + 1
+        let ny = Int(((hi.y - lo.y) / step).rounded(.down)) + 1
+        // Far from the green the visible ground eases to one height, to meet the floor.
+        var edgeHeights: [Double] = []
+        for i in 0..<nx { edgeHeights.append(grid.height(at: Vec2(lo.x + Double(i) * step, lo.y))) }
+        for i in 0..<nx { edgeHeights.append(grid.height(at: Vec2(lo.x + Double(i) * step, hi.y))) }
+        let base = edgeHeights.reduce(0, +) / Double(max(1, edgeHeights.count))
+        let blendFrom = 1.5, blendTo = min(GreenGenerator.marginM, 0.5 * min(hi.x - lo.x, hi.y - lo.y)) - 0.3
+        var verts: [SCNVector3] = [], normals: [SCNVector3] = [], uv0: [CGPoint] = [], uv1: [CGPoint] = []
+        verts.reserveCapacity(nx * ny)
+        for j in 0..<ny {
+            for i in 0..<nx {
+                let p = Vec2(lo.x + Double(i) * step, lo.y + Double(j) * step)
+                let sm = grid.sample(p)
+                var h = sm.height
+                var grad = sm.gradient
+                if !g.contains(p) {
+                    let out = g.nearestEdgePoint(to: p).distanceM
+                    if out > blendFrom {
+                        let u = min(1, (out - blendFrom) / max(0.1, blendTo - blendFrom))
+                        let w = u * u * (3 - 2 * u)
+                        h = h + (base - h) * w
+                        grad = grad * (1 - w)
+                    }
+                }
+                verts.append(SCNVector3(CGFloat(-p.y), CGFloat(h), CGFloat(-p.x)))
+                let n = SCNVector3(CGFloat(grad.y), 1, CGFloat(grad.x))
+                let l = (n.x * n.x + n.y * n.y + n.z * n.z).squareRoot()
+                normals.append(SCNVector3(n.x / l, n.y / l, n.z / l))
+                uv0.append(CGPoint(x: -p.y, y: -p.x))
+                uv1.append(CGPoint(x: (p.x - lo.x) / (hi.x - lo.x), y: (hi.y - p.y) / (hi.y - lo.y)))
+            }
+        }
+        var idx: [Int32] = []
+        idx.reserveCapacity((nx - 1) * (ny - 1) * 6)
+        for j in 0..<(ny - 1) {
+            for i in 0..<(nx - 1) {
+                let a = Int32(j * nx + i), b = a + 1, c = a + Int32(nx), d = c + 1
+                idx += [a, b, c, b, d, c]  // counter-clockwise seen from above
+            }
+        }
+        let geo = SCNGeometry(sources: [SCNGeometrySource(vertices: verts), SCNGeometrySource(normals: normals),
+                                        SCNGeometrySource(textureCoordinates: uv0), SCNGeometrySource(textureCoordinates: uv1)],
+                              elements: [SCNGeometryElement(indices: idx, primitiveType: .triangles)])
+        let m = Self.turfMaterial(tint: nil, tileM: 1)
+        m.multiply.contents = Textures.overlay(for: g, lo: lo, hi: hi, stripeAngleRad: Double((g.seed ?? 0) % 628) / 100)
+        m.multiply.mappingChannel = 1
+        m.multiply.mipFilter = .linear
+        m.isDoubleSided = false
+        geo.materials = [m]
+        let node = SCNNode(geometry: geo)
+        node.castsShadow = false
+        return (node, base)
+    }
+
+    // MARK: Slope grid
+
+    /// Dashes on a 0.6 m lattice over the green, pointing downhill, longer and warmer the
+    /// steeper it is; the dash pattern flows downhill. A faint 1 m grid draped on the turf.
+    private func buildSlopeGrid(_ g: Green) -> SCNNode {
+        let root = SCNNode()
+        var lo = Vec2(.infinity, .infinity), hi = Vec2(-.infinity, -.infinity)
+        for p in g.outline { lo = Vec2(min(lo.x, p.x), min(lo.y, p.y)); hi = Vec2(max(hi.x, p.x), max(hi.y, p.y)) }
+        // Steepness buckets: % slope upper bounds and colors.
+        let buckets: [(Double, NSColor)] = [(0.01, NSColor(calibratedRed: 0.55, green: 0.8, blue: 1, alpha: 0.85)),
+                                            (0.02, NSColor(calibratedRed: 0.45, green: 1, blue: 0.5, alpha: 0.9)),
+                                            (0.03, NSColor(calibratedRed: 1, green: 0.95, blue: 0.3, alpha: 0.9)),
+                                            (0.04, NSColor(calibratedRed: 1, green: 0.6, blue: 0.2, alpha: 0.95)),
+                                            (1.0, NSColor(calibratedRed: 1, green: 0.25, blue: 0.2, alpha: 0.95))]
+        var quads = [[(Vec2, Vec2, Double)]](repeating: [], count: buckets.count)
+        let spacing = 0.6
+        var y = (lo.y / spacing).rounded(.down) * spacing
+        while y <= hi.y {
+            var x = (lo.x / spacing).rounded(.down) * spacing
+            while x <= hi.x {
+                let p = Vec2(x, y)
+                if g.insetDistance(p) > 0.15 {
+                    let grad = g.gradient(at: p)
+                    let sl = grad.length
+                    if sl > 0.002 {
+                        let down = -grad / sl
+                        let len = 0.12 + 0.36 * min(1, sl / 0.04)
+                        let b = buckets.firstIndex { sl < $0.0 } ?? buckets.count - 1
+                        quads[b].append((p - down * (len / 2), p + down * (len / 2), len))
+                    }
+                }
+                x += spacing
+            }
+            y += spacing
+        }
+        let dashTex = Textures.dash()
+        var materials: [SCNMaterial] = []
+        for (b, list) in quads.enumerated() where !list.isEmpty {
+            var verts: [SCNVector3] = [], uvs: [CGPoint] = [], idx: [Int32] = []
+            let w = 0.018
+            for (a, e, len) in list {
+                let d = (e - a).normalized
+                let n = Vec2(-d.y, d.x) * (w / 2)
+                let k = Int32(verts.count)
+                for (q, u, v) in [(a + n, 0.0, 0.0), (a - n, 0.0, 1.0), (e + n, len / 0.1, 0.0), (e - n, len / 0.1, 1.0)] {
+                    verts.append(pos(q, 0.004))
+                    uvs.append(CGPoint(x: u, y: v))
+                }
+                idx += [k, k + 1, k + 2, k + 1, k + 3, k + 2]
+            }
+            let geo = SCNGeometry(sources: [SCNGeometrySource(vertices: verts), SCNGeometrySource(textureCoordinates: uvs)],
+                                  elements: [SCNGeometryElement(indices: idx, primitiveType: .triangles)])
+            let m = SCNMaterial()
+            m.lightingModel = .constant
+            m.diffuse.contents = dashTex
+            m.diffuse.wrapS = .repeat
+            m.multiply.contents = buckets[b].1
+            m.isDoubleSided = true
+            m.writesToDepthBuffer = false
+            m.transparencyMode = .aOne
+            geo.materials = [m]
+            materials.append(m)
+            let node = SCNNode(geometry: geo)
+            node.renderingOrder = 5
+            root.addChildNode(node)
+        }
+        // Faint 1 m grid draped on the green.
+        var lines: [[Vec2]] = []
+        var gx = (lo.x).rounded(.down)
+        while gx <= hi.x {
+            var seg: [Vec2] = []
+            var t = lo.y
+            while t <= hi.y { let p = Vec2(gx, t); if g.contains(p) { seg.append(p) } else if seg.count > 1 { lines.append(seg); seg = [] } else { seg = [] }; t += 0.25 }
+            if seg.count > 1 { lines.append(seg) }
+            gx += 1
+        }
+        var gy = (lo.y).rounded(.down)
+        while gy <= hi.y {
+            var seg: [Vec2] = []
+            var t = lo.x
+            while t <= hi.x { let p = Vec2(t, gy); if g.contains(p) { seg.append(p) } else if seg.count > 1 { lines.append(seg); seg = [] } else { seg = [] }; t += 0.25 }
+            if seg.count > 1 { lines.append(seg) }
+            gy += 1
+        }
+        for l in lines { root.addChildNode(ribbon(l, width: 0.008, color: NSColor(white: 1, alpha: 0.22), lift: 0.003)) }
+        // Flow: slide every dash pattern downhill.
+        // Whole texture periods per loop, so the pattern doesn't jump when the action repeats.
+        let mats = materials
+        let flow = SCNAction.customAction(duration: 1) { _, elapsed in
+            let shift = -Double(elapsed) * 2
+            for m in mats { m.diffuse.contentsTransform = SCNMatrix4MakeTranslation(CGFloat(shift), 0, 0) }
+        }
+        root.runAction(.repeatForever(flow))
+        gridFlows = !materials.isEmpty
+        return root
     }
 
     // MARK: Helpers
 
-    /// Green frame (x toward the hole, y left) to SceneKit (y up, camera looks down −z).
-    static func scn(_ p: Vec2, _ h: Double = 0) -> SCNVector3 { SCNVector3(CGFloat(-p.y), CGFloat(h), CGFloat(-p.x)) }
-
-    private static func flat(_ c: NSColor) -> SCNMaterial {
-        let m = SCNMaterial()
-        m.diffuse.contents = c
-        m.lightingModel = .constant
-        return m
+    private func updateRenderLoop() {
+        let gridOn = slopeGridVisible && gridNode != nil && gridFlows
+        scnView.rendersContinuously = flowing || gridOn
+        // While the grid flows between putts, 30 fps is plenty and leaves CPU for tracking.
+        scnView.preferredFramesPerSecond = flowing ? 60 : 30
     }
 
-    private static func lit(_ c: NSColor) -> SCNMaterial {
-        let m = SCNMaterial()
-        m.diffuse.contents = c
-        m.lightingModel = .lambert
-        return m
+    private func pos(_ p: Vec2, _ lift: Double = 0) -> SCNVector3 {
+        SCNVector3(CGFloat(-p.y), CGFloat((green?.height(at: p) ?? 0) + lift), CGFloat(-p.x))
     }
 
-    /// A flat strip along `points`, `width` meters wide, just above the green.
-    static func ribbon(_ points: [Vec2], width: Double, color: NSColor, height: Double) -> SCNNode {
+    /// Tilts a node to the green's surface at `p`.
+    private func orient(_ node: SCNNode, at p: Vec2) {
+        let gr = green?.gradient(at: p) ?? .zero
+        // Scene normal (gy, 1, gx), normalized; rotate +Y onto it.
+        let n = SCNVector3(CGFloat(gr.y), 1, CGFloat(gr.x))
+        let l = (n.x * n.x + n.y * n.y + n.z * n.z).squareRoot()
+        let ax = n.z / l, az = -n.x / l
+        let al = (ax * ax + az * az).squareRoot()
+        let ang = acos(n.y / l)
+        node.rotation = al > 1e-9 ? SCNVector4(ax / al, 0, az / al, ang) : SCNVector4(0, 1, 0, 0)
+    }
+
+    /// A flat strip along `points` just above the turf.
+    private func ribbon(_ points: [Vec2], width: Double, color: NSColor, lift: Double) -> SCNNode {
         var pts: [Vec2] = []
         for p in points where pts.last.map({ (p - $0).length > 0.01 }) ?? true { pts.append(p) }
         if let l = points.last, pts.last != l { pts.append(l) }
@@ -250,8 +491,8 @@ final class SceneKitGreen: GreenRenderer {
             let a = pts[max(0, i - 1)], b = pts[min(pts.count - 1, i + 1)]
             let d = (b - a).normalized
             let n = Vec2(-d.y, d.x) * (width / 2)
-            verts.append(scn(pts[i] + n, height))
-            verts.append(scn(pts[i] - n, height))
+            verts.append(pos(pts[i] + n, lift))
+            verts.append(pos(pts[i] - n, lift))
             if i > 0 {
                 let k = Int32(2 * i)
                 idx += [k - 2, k - 1, k, k - 1, k + 1, k]
@@ -259,71 +500,57 @@ final class SceneKitGreen: GreenRenderer {
         }
         let geo = SCNGeometry(sources: [SCNGeometrySource(vertices: verts)],
                               elements: [SCNGeometryElement(indices: idx, primitiveType: .triangles)])
-        let m = flat(color)
+        let m = Self.unlit(color)
         m.isDoubleSided = true
         m.writesToDepthBuffer = false
         geo.materials = [m]
-        return SCNNode(geometry: geo)
+        let node = SCNNode(geometry: geo)
+        node.renderingOrder = 4
+        return node
     }
 
-    private static func image(_ w: Int, _ h: Int, _ draw: (CGContext) -> Void) -> NSImage {
-        let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-        draw(ctx)
-        return NSImage(cgImage: ctx.makeImage()!, size: NSSize(width: w, height: h))
+    private static func turfMaterial(tint: NSColor?, tileM: Double) -> SCNMaterial {
+        let (albedo, normal) = Textures.grass()
+        let m = SCNMaterial()
+        m.lightingModel = .physicallyBased
+        m.diffuse.contents = albedo
+        m.diffuse.wrapS = .repeat
+        m.diffuse.wrapT = .repeat
+        m.diffuse.mipFilter = .linear
+        m.diffuse.maxAnisotropy = 8
+        m.diffuse.contentsTransform = SCNMatrix4MakeScale(CGFloat(1 / tileM), CGFloat(1 / tileM), 1)
+        m.normal.contents = normal
+        m.normal.wrapS = .repeat
+        m.normal.wrapT = .repeat
+        m.normal.mipFilter = .linear
+        m.normal.intensity = 0.6
+        m.normal.contentsTransform = m.diffuse.contentsTransform
+        m.roughness.contents = NSNumber(value: 0.88)
+        m.metalness.contents = NSNumber(value: 0)
+        if let tint { m.multiply.contents = tint }
+        return m
     }
 
-    /// One 5 ft square of green: a line every foot, a heavier one on the 5 ft edges.
-    private static func gridTile() -> NSImage {
-        let n = 640
-        return image(n, n) { c in
-            c.setFillColor(NSColor(calibratedRed: 0.24, green: 0.56, blue: 0.27, alpha: 1).cgColor)
-            c.fill(CGRect(x: 0, y: 0, width: n, height: n))
-            // Mowing stripes, 5 ft wide alternating in the other direction is too busy: subtle bands.
-            c.setFillColor(NSColor(calibratedRed: 0.27, green: 0.60, blue: 0.30, alpha: 1).cgColor)
-            c.fill(CGRect(x: 0, y: 0, width: n / 2, height: n))
-            c.setFillColor(NSColor(white: 1, alpha: 0.16).cgColor)
-            let step = CGFloat(n) / 5
-            for k in 1..<5 {
-                let v = CGFloat(k) * step
-                c.fill(CGRect(x: v - 1.5, y: 0, width: 3, height: CGFloat(n)))
-                c.fill(CGRect(x: 0, y: v - 1.5, width: CGFloat(n), height: 3))
-            }
-            c.setFillColor(NSColor(white: 1, alpha: 0.34).cgColor)
-            c.fill(CGRect(x: 0, y: 0, width: 3, height: CGFloat(n)))
-            c.fill(CGRect(x: CGFloat(n) - 3, y: 0, width: 3, height: CGFloat(n)))
-            c.fill(CGRect(x: 0, y: 0, width: CGFloat(n), height: 3))
-            c.fill(CGRect(x: 0, y: CGFloat(n) - 3, width: CGFloat(n), height: 3))
-        }
+    private static func pbr(_ c: NSColor, rough: Double) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.lightingModel = .physicallyBased
+        m.diffuse.contents = c
+        m.roughness.contents = NSNumber(value: rough)
+        m.metalness.contents = NSNumber(value: 0)
+        return m
     }
 
-    private static func ballImage() -> NSImage {
-        image(256, 128) { c in
-            c.setFillColor(NSColor(white: 0.97, alpha: 1).cgColor)
-            c.fill(CGRect(x: 0, y: 0, width: 256, height: 128))
-            c.setFillColor(NSColor(calibratedRed: 0.1, green: 0.1, blue: 0.12, alpha: 1).cgColor)
-            c.fill(CGRect(x: 60, y: 0, width: 8, height: 128))
-            c.fill(CGRect(x: 188, y: 0, width: 8, height: 128))
-        }
+    private static func unlit(_ c: NSColor) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.diffuse.contents = c
+        m.lightingModel = .constant
+        return m
     }
 
-    private static func blobShadowImage() -> NSImage {
-        image(64, 64) { c in
-            let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                               colors: [NSColor(white: 0, alpha: 0.55).cgColor, NSColor(white: 0, alpha: 0).cgColor] as CFArray,
-                               locations: [0, 1])!
-            c.drawRadialGradient(g, startCenter: CGPoint(x: 32, y: 32), startRadius: 0, endCenter: CGPoint(x: 32, y: 32),
-                                 endRadius: 32, options: [])
-        }
-    }
-
-    private static func skyImage() -> NSImage {
-        image(4, 256) { c in
-            let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                               colors: [NSColor(calibratedRed: 0.78, green: 0.87, blue: 0.95, alpha: 1).cgColor,
-                                        NSColor(calibratedRed: 0.30, green: 0.52, blue: 0.82, alpha: 1).cgColor] as CFArray,
-                               locations: [0, 1])!
-            c.drawLinearGradient(g, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: 256), options: [])
-        }
+    private static func clear() -> SCNMaterial {
+        let m = SCNMaterial()
+        m.diffuse.contents = NSColor.clear
+        m.transparency = 0
+        return m
     }
 }
