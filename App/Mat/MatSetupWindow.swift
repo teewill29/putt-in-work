@@ -91,7 +91,7 @@ final class MatSetupSession: ObservableObject {
                     + "A → B is the putting direction. Then measure the 10 distances and type them in."
             case .printedMat:
                 message = "Move the camera until both printed lines run across the picture, left to right, with the ball's spot "
-                    + "near the left edge and at least two foot marks (ideally 2, 3 and 4 ft) well inside the picture. "
+                    + "near the left edge and at least two foot marks (ideally the three just past the ball) well inside the picture. "
                     + "Nothing of the arm, desk or your feet on the mat in view. Then measure and type in the distances."
             }
             return

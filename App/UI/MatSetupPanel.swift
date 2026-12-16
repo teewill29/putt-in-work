@@ -264,7 +264,7 @@ struct MatSetupPanel: View {
         Text("""
         Do this once after the mat and camera are in place. "Show camera" shows the picture for lining up the mat. \
         Measure center to center with a ruler, to 1/16 in: the gap between the two printed lines, and along one line \
-        from mark 1 (the foot mark nearest the ball, usually 2 ft) to mark 2 and to mark 3. Then click each crossing \
+        from mark 1 (the first foot mark past the ball: 3 ft when the ball starts on the 2 ft mark) to mark 2 and to mark 3. Then click each crossing \
         of a mark and a line: top line marks 1, 2, 3, then bottom line marks 1, 2, 3. Each session, "Check mat" confirms nothing moved.
         """)
         .font(.callout)
