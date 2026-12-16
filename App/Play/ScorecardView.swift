@@ -39,7 +39,7 @@ struct ScorecardView: View {
     static let red = Color(red: 0.70, green: 0.12, blue: 0.14)
     static let lime = CourseSelectView.lime
     /// Card body height (1080p units), the same on both tabs so switching doesn't jump.
-    static let bodyHeight: CGFloat = 520
+    static let bodyHeight: CGFloat = 580
 
     var body: some View {
         GeometryReader { geo in
