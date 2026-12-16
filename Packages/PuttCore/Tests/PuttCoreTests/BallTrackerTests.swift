@@ -97,6 +97,80 @@ final class BallTrackerTests: XCTestCase {
         XCTAssertEqual(r.address.map { ($0.mat - (r.points.first?.mat ?? $0.mat)).length < 0.2 }, true, label, file: file, line: line)
     }
 
+    /// A real stroke on the owner's setup: empty mat, ball set down, putter with a wide white
+    /// alignment stripe rests against the ball, backswing, impact. The tracker must follow the
+    /// ball, not the stripe going back or through.
+    func stripedPutterRun(speed: Double, dirDeg: Double, ballY: Double = 0, stripeM: Double = 0.02,
+                          seed: UInt64 = 3) throws -> (Run, FixtureTruth) {
+        let cam = Self.camera()
+        let mat = try Self.matCalibration(cam)
+        let tracker = try XCTUnwrap(BallTracker(mat: mat, lens: Self.lens))
+        if ProcessInfo.processInfo.environment["TRACKER_DEBUG"] != nil { tracker.debugLog = { print("DBG", $0) } }
+        let impact = 2.6
+        let ball = BallMotion(addressX: 0, addressY: ballY, directionRad: dirDeg * .pi / 180, launchSpeedMps: speed,
+                              decelMps2: 0.6, impactTimeSec: impact)
+        var putter = PutterMotion(impactSpeedMps: speed / 1.3, impactTimeSec: impact,
+                                  impactFaceX: -FixtureConstants.ballRadiusM, centerY: ballY)
+        putter.alignmentLineWidthM = stripeM
+        putter.alignmentLineLuma = 235
+        putter.arriveSec = 1.3
+        putter.backswingM = 0.15
+        let fps = 60.0, duration = impact + 1.3
+        var spec = FixtureSpec(name: "t", camera: cam, ball: ball, putter: putter, fps: fps,
+                               frameCount: Int(duration * fps), startTimeSec: 0, exposureSec: 1.0 / 120)
+        spec.carpetLuma = 24
+        spec.carpetTextureAmp = 4
+        spec.noiseSigma = 3
+        spec.seed = seed
+        spec.matLines = [FixtureMatLine(y: Self.spacing / 2, widthM: 0.003, luma: 190),
+                         FixtureMatLine(y: -Self.spacing / 2, widthM: 0.003, luma: 190)]
+        let roi = tracker.roi
+        spec.crop = PixelRect(x: roi.x, y: roi.y, width: roi.width, height: roi.height)
+        var empty = spec
+        empty.ball.addressX = 5
+        empty.putter = nil
+        let renderer = FixtureRenderer(spec: spec), emptyRenderer = FixtureRenderer(spec: empty)
+        var run = Run(report: nil, readyAt: nil, events: [])
+        let ts = renderer.timestamps()
+        for i in 0..<spec.frameCount {
+            // Empty mat until 0.6 s, then the ball is set down; the putter arrives at 1.3 s.
+            let frame = ts[i] < 0.6 ? emptyRenderer.render(index: i, timestampSec: ts[i]) : renderer.render(index: i, timestampSec: ts[i])
+            for e in tracker.process(pixels: frame.pixels, timestampSec: ts[i]) {
+                switch e {
+                case .ready: run.readyAt = ts[i]; run.events.append("ready")
+                case .lost: run.events.append("lost")
+                case .relearned: run.events.append("relearned")
+                case .shot(let r): run.report = r; run.events.append("shot")
+                }
+            }
+            if run.report != nil { break }
+        }
+        return (run, renderer.truth())
+    }
+
+    func testWhiteStripedPutterWithBackswing() throws {
+        for (speed, dir, stripe) in [(1.2, 0.0, 0.02), (2.0, 1.5, 0.03), (0.9, -1.0, 0.025)] {
+            let (run, truth) = try stripedPutterRun(speed: speed, dirDeg: dir, stripeM: stripe)
+            let label = String(format: "striped putter %.1f m/s %.1f°", speed, dir)
+            guard let r = run.report else { XCTFail("\(label): no shot (\(run.events))"); continue }
+            guard let m = r.measurement else { XCTFail("\(label): rejected: \(r.rejection ?? "") (\(run.events))"); continue }
+            let speedErr = (m.speedMps - truth.launchSpeedMps) / truth.launchSpeedMps * 100
+            let dirErr = Units.degrees(fromRadians: m.directionRad) - dir
+            print(String(format: "tracker %@: speed %+.2f%%, direction err %+.3f°, %d points, events %@",
+                         label, speedErr, dirErr, m.pointCount, run.events.joined(separator: ",")))
+            XCTAssertLessThan(abs(speedErr), 3, label)
+            XCTAssertLessThan(abs(dirErr), 0.5, label)
+            XCTAssertEqual(run.events.first, "ready", label)
+        }
+    }
+
+    func testIgnoresBallOffTheLines() throws {
+        // A white thing beside the mat (a shoe, the rug): never becomes the ball.
+        let (run, _) = try stripedPutterRun(speed: 1.2, dirDeg: 0, ballY: 0.17)
+        XCTAssertNil(run.readyAt, "\(run.events)")
+        XCTAssertNil(run.report?.measurement)
+    }
+
     func testPuttsAt30fps() throws {
         try check("30 fps, 1.5 m/s, 1° left, 1/120 s", speed: 1.5, dirDeg: 1, fps: 30, exposure: 1.0 / 120)
         try check("30 fps, 2.5 m/s, 0.7° right, 1/60 s (dim room)", speed: 2.5, dirDeg: -0.7, fps: 30, exposure: 1.0 / 60)

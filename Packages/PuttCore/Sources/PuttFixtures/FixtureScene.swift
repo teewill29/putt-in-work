@@ -68,6 +68,13 @@ public struct PutterMotion: Equatable, Codable, Sendable {
     /// Face x at impact (ball address x − ball radius).
     public var impactFaceX: Double
     public var centerY: Double
+    /// Optional real stroke: the putter appears at `arriveSec`, rests `restGapM` behind the ball,
+    /// takes a backswing of `backswingM` over `backswingSec`, then accelerates into impact.
+    /// Nil = the putter just sweeps in from far behind at impact speed.
+    public var arriveSec: Double?
+    public var backswingM: Double?
+    public var backswingSec: Double = 0.6
+    public var restGapM: Double = 0.003
 
     public init(impactSpeedMps: Double, impactTimeSec: Double, impactFaceX: Double, centerY: Double) {
         self.impactSpeedMps = impactSpeedMps
@@ -78,6 +85,17 @@ public struct PutterMotion: Equatable, Codable, Sendable {
 
     public func faceX(at t: Double) -> Double {
         let dt = t - impactTimeSec
+        if dt <= 0, let a = backswingM, a > 0, impactSpeedMps > 0 {
+            // Forward swing from rest at the top with constant acceleration: impact speed at the ball.
+            let tf = 2 * a / impactSpeedMps
+            let tTop = impactTimeSec - tf, tRest = tTop - backswingSec
+            if t >= tTop { let u = t - tTop; return impactFaceX - a + 0.5 * (impactSpeedMps / tf) * u * u }
+            if t >= tRest {
+                let f = (1 - cos(Double.pi * (t - tRest) / backswingSec)) / 2
+                return impactFaceX - restGapM + (restGapM - a) * f
+            }
+            return impactFaceX - restGapM
+        }
         if dt <= 0 { return impactFaceX + impactSpeedMps * dt }
         let tStop = impactSpeedMps / followDecelMps2
         let tc = min(dt, tStop)
@@ -86,6 +104,7 @@ public struct PutterMotion: Equatable, Codable, Sendable {
 
     /// Luma if (x, y) on the putter top at time t, else nil.
     func luma(x: Double, y: Double, t: Double) -> Double? {
+        if let arrive = arriveSec, t < arrive { return nil }
         let face = faceX(at: t)
         guard x <= face, x >= face - depthM, abs(y - centerY) <= lengthM / 2 else { return nil }
         if alignmentLineWidthM > 0, abs(y - centerY) <= alignmentLineWidthM / 2 { return alignmentLineLuma }

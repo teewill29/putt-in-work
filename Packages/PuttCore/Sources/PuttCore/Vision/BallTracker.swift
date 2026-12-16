@@ -77,6 +77,16 @@ public final class BallTracker {
     public let ballRadiusPx: Double
     /// Pixels per meter on the mat near the middle of the zone.
     public let pxPerM: Double
+    /// The tracking zone's outline in camera pixels (for drawing). Only bright things inside it count.
+    public let zoneOutlinePx: [Vec2]
+
+    // Zone on the mat (meters): a band along the printed lines / reference marks.
+    private let zoneX0: Double, zoneX1: Double, zoneY0: Double, zoneY1: Double
+    /// The reference marks' extent: the ball must start beside them, behind the first mark.
+    private let markX0: Double, markY0: Double, markY1: Double
+    /// Half-resolution cells (2×2 pixels) of the ROI that lie inside the zone.
+    private let zoneCells: [Bool]
+    private let zoneCellCount: Int
 
     public private(set) var state: State = .learning
     /// Latest ball seen (for drawing).
@@ -136,6 +146,37 @@ public final class BallTracker {
         let w = (bx1 - bx0) & ~1, h = (by1 - by0) & ~1
         guard w >= 64, h >= 64 else { return nil }
         roi = PixelBox(x: bx0, y: by0, width: w, height: h)
+        zoneX0 = zx0; zoneX1 = zx0 + zxSpan; zoneY0 = zy0; zoneY1 = zy0 + zySpan
+        markX0 = x0; markY0 = y0; markY1 = y1
+        // Which half-resolution cells are on the zone (mapped in 4×4 pixel blocks: cheap, and
+        // the edge is only a margin). Rug, feet and furniture outside the band are never looked at.
+        let dw = w / 2, dh = h / 2
+        var cells = [Bool](repeating: false, count: dw * dh)
+        var count = 0
+        for bj in stride(from: 0, to: dh, by: 2) {
+            for bi in stride(from: 0, to: dw, by: 2) {
+                let px = Vec2(Double(bx0 + 2 * bi) + 2, Double(by0 + 2 * bj) + 2)
+                guard let m = mat.matPoint(fromPixel: px, lens: lens, heightM: Ball.radiusM),
+                      m.x >= zx0, m.x <= zx0 + zxSpan, m.y >= zy0, m.y <= zy0 + zySpan else { continue }
+                for j in bj..<min(bj + 2, dh) {
+                    for i in bi..<min(bi + 2, dw) { cells[j * dw + i] = true; count += 1 }
+                }
+            }
+        }
+        guard count > 0 else { return nil }
+        zoneCells = cells
+        zoneCellCount = count
+        var outline: [Vec2] = []
+        var ring: [Vec2] = []
+        let zx1: Double = zx0 + zxSpan, zy1: Double = zy0 + zySpan
+        for k in 0...20 { let f = Double(k) / 20; ring.append(Vec2(zx0 + zxSpan * f, zy0)) }
+        for k in 0...4 { let f = Double(k) / 4; ring.append(Vec2(zx1, zy0 + zySpan * f)) }
+        for k in 0...20 { let f = Double(k) / 20; ring.append(Vec2(zx1 - zxSpan * f, zy1)) }
+        for k in 0...4 { let f = Double(k) / 4; ring.append(Vec2(zx0, zy1 - zySpan * f)) }
+        for c in ring {
+            if let n = mat.pose.project(Vector3(c.x, c.y, Ball.radiusM)) { outline.append(lens.pixel(fromNormalized: n)) }
+        }
+        zoneOutlinePx = outline
         // Ball size from the pose at the middle of the zone.
         let mid = Vec2((x0 + x1) / 2, (y0 + y1) / 2)
         guard let c0 = mat.pose.project(Vector3(mid.x, mid.y, Ball.radiusM)),
@@ -178,7 +219,7 @@ public final class BallTracker {
 
         // A big change everywhere (lights, auto exposure): relearn rather than track garbage.
         let fgArea = blobs.reduce(0) { $0 + $1.area }
-        if fgArea > 0.25 * Double(roi.width * roi.height) {
+        if fgArea > 0.25 * Double(4 * zoneCellCount) {
             if massiveSince == nil { massiveSince = t }
             if let s = massiveSince, t - s > 1.0, state != .tracking {
                 reset()
@@ -303,7 +344,7 @@ public final class BallTracker {
                         let x = 2 * i
                         let s = Float(p[r0 + x]) + Float(p[r0 + x + 1]) + Float(p[r1 + x]) + Float(p[r1 + x + 1])
                         let sb = b[r0 + x] + b[r0 + x + 1] + b[r1 + x] + b[r1 + x + 1]
-                        if s - sb > thr4 { mask[j * dw + i] = true }
+                        if s - sb > thr4 && zoneCells[j * dw + i] { mask[j * dw + i] = true }
                     }
                 }
             }
@@ -407,8 +448,22 @@ public final class BallTracker {
 
     // MARK: States
 
+    private func matOf(_ b: Blob) -> Vec2? { mat.matPoint(fromPixel: b.center, lens: lens, heightM: Ball.radiusM) }
+
+    /// Where a ball may sit at address: between (or just beside) the lines, behind the first mark.
+    private func isStartSpot(_ m: Vec2) -> Bool {
+        m.y >= markY0 - 0.03 && m.y <= markY1 + 0.03 && m.x <= markX0 + 0.05 && m.x >= zoneX0
+    }
+
+    /// A launch: ahead of the address toward the hole, inside a ±20° cone (anything behind the
+    /// ball, like the putter in the backswing, is not the ball).
+    private func isAhead(_ m: Vec2, of a: Vec2, by minM: Double) -> Bool {
+        let dx = m.x - a.x, dy = abs(m.y - a.y)
+        return dx > minM && dy <= 0.36 * dx + 0.015
+    }
+
     private func search(_ blobs: [Blob], _ pixels: [UInt8], _ t: Double) -> Event? {
-        let round = blobs.filter { isRound($0, moving: false) }
+        let round = blobs.filter { isRound($0, moving: false) && (matOf($0).map(isStartSpot) ?? false) }
         guard !round.isEmpty else { stillSamples = []; return nil }
         let pick: Blob
         if let last = stillSamples.last, let near = round.min(by: { ($0.center - last.px).length < ($1.center - last.px).length }),
@@ -441,6 +496,7 @@ public final class BallTracker {
     private func ready(_ blobs: [Blob], _ pixels: [UInt8], _ t: Double) -> [Event] {
         guard let addr = address else { state = .searching; return [] }
         let launchPx = max(3, config.launchFraction * ballRadiusPx)
+        let launchM = launchPx / pxPerM
         let dt = max(t - lastTime, 1.0 / 240)
         let reach = config.maxSpeedMps * dt * pxPerM + 2 * ballRadiusPx
         // Still at the address?
@@ -450,15 +506,23 @@ public final class BallTracker {
             lastBall = observe(still, pixels, t, moving: false)
             return []
         }
-        // Moved: a ball-shaped blob off the spot. Confirmed by a second sighting further out.
+        // The putter resting against the ball merges with it into one bigger blob: the ball is
+        // still there, it just isn't round on its own.
+        let ax = Double(addr.px.x) - Double(roi.x), ay = Double(addr.px.y) - Double(roi.y)
+        if blobs.contains(where: { Double($0.minX) <= ax && ax <= Double($0.maxX) && Double($0.minY) <= ay && ay <= Double($0.maxY) }) {
+            lastSeenAtAddress = t
+        }
+        // Moved: a ball-shaped blob ahead of the spot, toward the hole. Confirmed by a second
+        // sighting further along.
         let candidates = blobs.filter { isRound($0, moving: true) }
-            .compactMap { b -> (Blob, Double)? in
+            .compactMap { b -> (Blob, Vec2, Double)? in
+                guard let m = matOf(b), isAhead(m, of: addr.mat, by: launchM) else { return nil }
                 let d = (b.center - addr.px).length
-                return d > launchPx && d <= reach + (pendingLaunch.map { ($0.px - addr.px).length } ?? 0) ? (b, d) : nil
+                return d <= reach + (pendingLaunch.map { ($0.px - addr.px).length } ?? 0) ? (b, m, m.x - addr.mat.x) : nil
             }
         if let pending = pendingLaunch {
-            let dPend = (pending.px - addr.px).length
-            if let next = candidates.filter({ $0.1 > dPend + 1 }).min(by: { $0.1 < $1.1 }),
+            let along = pending.mat.x - addr.mat.x
+            if let next = candidates.filter({ $0.2 > along + 0.003 }).max(by: { $0.2 < $1.2 }),
                let obs = observe(next.0, pixels, t, moving: true) {
                 state = .tracking
                 track = [pending, obs]
@@ -469,7 +533,7 @@ public final class BallTracker {
                 return []
             }
             if t - pending.timestampSec > 3 * dt { pendingLaunch = nil }
-        } else if let first = candidates.min(by: { $0.1 < $1.1 }), first.1 <= reach,
+        } else if let first = candidates.max(by: { $0.2 < $1.2 }), (first.0.center - addr.px).length <= reach,
                   let obs = observe(first.0, pixels, t, moving: true) {
             pendingLaunch = obs
             lastBall = obs
@@ -495,8 +559,14 @@ public final class BallTracker {
         }
         let predicted = last.px + v * dt
         let gate = max(3 * ballRadiusPx, 0.5 * v.length * dt + 2 * ballRadiusPx)
+        // The ball always leads: the putter follows behind it. Take the blob furthest along the mat
+        // that is in the gate and not going backwards.
         let near = blobs.filter { isRound($0, moving: true) && ($0.center - predicted).length <= gate }
-            .min { ($0.center - predicted).length < ($1.center - predicted).length }
+            .compactMap { b -> (Blob, Double)? in
+                guard let m = matOf(b), m.x >= last.mat.x - 0.005 else { return nil }
+                return (b, m.x)
+            }
+            .max { $0.1 < $1.1 }?.0
         if let b = near, let obs = observe(b, pixels, t, moving: true) {
             track.append(obs)
             lastBall = obs

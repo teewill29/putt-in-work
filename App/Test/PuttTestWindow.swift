@@ -36,6 +36,7 @@ final class PuttTestSession: ObservableObject {
     @Published private(set) var roi: PixelBox?
     @Published private(set) var ballRadiusPx = 20.0
     @Published private(set) var markers: [Vec2] = []
+    @Published private(set) var zoneOutline: [Vec2] = []
 
     let source: LiveFrameSource
     private let cameraID: String
@@ -87,6 +88,7 @@ final class PuttTestSession: ObservableObject {
         lens = cal.intrinsics
         self.mat = mat
         roi = tracker.roi
+        zoneOutline = tracker.zoneOutlinePx
         ballRadiusPx = tracker.ballRadiusPx
         markers = mat.crossesPx
         let engine = PuttTestEngine(tracker: tracker)
@@ -497,9 +499,13 @@ struct PuttTestView: View {
 
     private func draw(_ ctx: inout GraphicsContext, scale s: CGFloat) {
         func pt(_ v: Vec2) -> CGPoint { CGPoint(x: v.x * s, y: v.y * s) }
-        if let r = session.roi {
-            let rect = CGRect(x: CGFloat(r.x) * s, y: CGFloat(r.y) * s, width: CGFloat(r.width) * s, height: CGFloat(r.height) * s)
-            ctx.stroke(Path(rect), with: .color(.cyan.opacity(0.6)), style: StrokeStyle(lineWidth: 1, dash: [6, 4]))
+        // The band the tracker looks in: anything outside it is ignored.
+        if let first = session.zoneOutline.first {
+            var zp = Path()
+            zp.move(to: pt(first))
+            for q in session.zoneOutline.dropFirst() { zp.addLine(to: pt(q)) }
+            zp.closeSubpath()
+            ctx.stroke(zp, with: .color(.cyan.opacity(0.7)), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
         }
         for m in session.markers {
             let c = pt(m)
