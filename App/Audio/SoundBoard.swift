@@ -3,8 +3,8 @@ import Foundation
 import PuttCore
 
 /// Course sound (SPEC.md Phase 5, moved up by the owner): the roll fading as the
-/// ball slows, the ball dropping and rattling in the cup, birds and a light breeze. Everything is
-/// synthesized here: nothing recorded, nothing licensed. Plays on AVAudioEngine's own threads.
+/// ball slows, the ball dropping and rattling in the cup, birds and a light breeze. All of it is
+/// synthesized here except the cup drop, a recording the owner supplied (cup-rattle.wav). Plays on AVAudioEngine's own threads.
 @MainActor
 final class SoundBoard {
     static let shared = SoundBoard()
@@ -82,11 +82,27 @@ final class SoundBoard {
         }
     }
 
-    /// Ball drops: bounces and rattles in the liner (Synth.cup).
+    /// Ball drops: the owner's recording of a real ball rattling into a cup (cup-rattle.wav,
+    /// chosen by him after build 47; the synthesized drops didn't sound right). Falls back to
+    /// Synth.cup if the file is missing from the bundle.
     func cup(entrySpeedMps: Double) {
         guard started else { return }
-        fx.scheduleBuffer(buffer(synth.cup(entrySpeedMps: entrySpeedMps)), at: nil)
+        if let rec = cupRecording {
+            fx.scheduleBuffer(rec, at: nil)
+        } else {
+            fx.scheduleBuffer(buffer(synth.cup(entrySpeedMps: entrySpeedMps)), at: nil)
+        }
     }
+
+    /// The recording, read once into the engine's mono format.
+    private lazy var cupRecording: AVAudioPCMBuffer? = {
+        guard let url = Bundle.main.url(forResource: "cup-rattle", withExtension: "wav"),
+              let file = try? AVAudioFile(forReading: url),
+              file.processingFormat.channelCount == 1, file.processingFormat.sampleRate == self.format.sampleRate,
+              let b = AVAudioPCMBuffer(pcmFormat: self.format, frameCapacity: AVAudioFrameCount(file.length)),
+              (try? file.read(into: b)) != nil else { return nil }
+        return b
+    }()
 
     // MARK: Synthesis (math in Synth.swift)
 
