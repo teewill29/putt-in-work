@@ -27,7 +27,7 @@ jobs:
   test-linux:
     name: PuttCore tests (Linux)
     runs-on: ubuntu-latest
-    container: swift:6.0-noble
+    container: public.ecr.aws/docker/library/swift:6.0-noble  # Docker Hub rate-limits shared runners (429 on build 56)
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
