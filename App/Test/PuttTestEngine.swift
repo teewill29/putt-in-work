@@ -12,6 +12,8 @@ final class PuttTestEngine: @unchecked Sendable {
         var ball: Vec2?
         var address: Vec2?
         var track: [Vec2]
+        /// Why the tracker isn't ready yet (searching only).
+        var note: String?
     }
 
     struct Timing {
@@ -94,7 +96,8 @@ final class PuttTestEngine: @unchecked Sendable {
             if doReset { tracker.reset() }
             let events = tracker.process(pixels: roiPixels, timestampSec: t)
             let snap = Snapshot(state: tracker.state, ball: tracker.lastBall?.px, address: tracker.address?.px,
-                                track: tracker.track.map(\.px))
+                                track: tracker.track.map(\.px),
+                                note: tracker.state == .searching ? tracker.searchNote : nil)
             lock.lock()
             pending -= 1
             lock.unlock()

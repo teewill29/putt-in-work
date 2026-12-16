@@ -112,7 +112,7 @@ final class BallTrackerTests: XCTestCase {
     /// alignment stripe rests against the ball, backswing, impact. The tracker must follow the
     /// ball, not the stripe going back or through.
     func stripedPutterRun(speed: Double, dirDeg: Double, ballY: Double = 0, stripeM: Double = 0.02,
-                          seed: UInt64 = 3) throws -> (Run, FixtureTruth) {
+                          seed: UInt64 = 3, dropEvery: Int? = nil) throws -> (Run, FixtureTruth) {
         let cam = Self.camera()
         let mat = try Self.matCalibration(cam)
         let tracker = try XCTUnwrap(BallTracker(mat: mat, lens: Self.lens))
@@ -145,7 +145,9 @@ final class BallTrackerTests: XCTestCase {
         let ts = renderer.timestamps()
         for i in 0..<spec.frameCount {
             // Empty mat until 0.6 s, then the ball is set down; the putter arrives at 1.3 s.
-            let frame = ts[i] < 0.6 ? emptyRenderer.render(index: i, timestampSec: ts[i]) : renderer.render(index: i, timestampSec: ts[i])
+            // `dropEvery`: before impact, every n-th frame the ball isn't seen (a passing shadow, noise).
+            let drop = dropEvery.map { ts[i] < impact - 0.1 && i % $0 == 0 } ?? false
+            let frame = ts[i] < 0.6 || drop ? emptyRenderer.render(index: i, timestampSec: ts[i]) : renderer.render(index: i, timestampSec: ts[i])
             for e in tracker.process(pixels: frame.pixels, timestampSec: ts[i]) {
                 switch e {
                 case .ready: run.readyAt = ts[i]; run.events.append("ready")
@@ -173,6 +175,17 @@ final class BallTrackerTests: XCTestCase {
             XCTAssertLessThan(abs(dirErr), 0.5, label)
             XCTAssertEqual(run.events.first, "ready", label)
         }
+    }
+
+    /// Build 32 on the owner's mat: the ball sat on its spot for minutes and never went ready,
+    /// because one odd frame restarted the 0.4 s wait. A ball missed every 12th frame (0.2 s)
+    /// must still go ready and the putt measure.
+    func testReadyDespiteOddFrames() throws {
+        let (run, truth) = try stripedPutterRun(speed: 1.2, dirDeg: 0.5, dropEvery: 12)
+        guard let r = run.report, let m = r.measurement else { return XCTFail("no putt: \(run.events)") }
+        XCTAssertEqual(run.events.first, "ready")
+        XCTAssertLessThan(run.readyAt ?? 99, 1.4, "ready too late")
+        XCTAssertEqual(m.rollOutSpeedMps, truth.launchSpeedMps, accuracy: 0.03 * truth.launchSpeedMps)
     }
 
     func testIgnoresBallOffTheLines() throws {

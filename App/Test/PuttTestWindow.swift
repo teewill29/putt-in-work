@@ -70,6 +70,13 @@ final class PuttTestSession: ObservableObject {
         }
         guard let mode = source.mode else { problem = "The camera didn't report its mode."; return }
         cameraLine = "\(cameraName), \(mode.description)"
+        // The phone's autofocus hunting blurs the ball and moves its center a few pixels, which
+        // kept the tracker from ever calling it still. Let focus settle on the mat, then lock it.
+        let src = source, line = cameraLine
+        src.queue.asyncAfter(deadline: .now() + 3) { [weak self] in
+            let locked = src.lockFocus()
+            Task { @MainActor in self?.cameraLine = line + (locked ? " · focus locked" : " · focus can't be locked") }
+        }
         guard let cal = CalibrationStore.load(cameraID: cameraID, width: mode.width, height: mode.height), cal.isUsable else {
             problem = "No usable lens calibration for this camera at \(mode.width)×\(mode.height). Do the lens calibration first."
             source.stop()
@@ -378,6 +385,10 @@ struct PuttTestView: View {
             }
             if let p = session.problem {
                 Text(p).font(.system(size: 17)).foregroundColor(.orange).fixedSize(horizontal: false, vertical: true)
+            }
+            if let n = session.snapshot?.note {
+                Text(n).font(.system(size: 20, weight: .semibold)).foregroundColor(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             HStack(alignment: .top, spacing: 16) {
                 picture

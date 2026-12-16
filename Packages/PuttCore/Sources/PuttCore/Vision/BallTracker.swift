@@ -29,8 +29,11 @@ public final class BallTracker {
         /// Ball pixels must be this much brighter than the background (luma levels).
         public var diffThreshold: Float = 28
         public var stillSeconds = 0.4
-        /// Frame-to-frame wobble allowed for a ball at rest, pixels.
+        /// Wobble allowed for a ball at rest, pixels (at least 12 % of the ball's radius); 80 % of
+        /// the frames over `stillSeconds` must be this close to their median.
         public var stillTolerancePx = 2.5
+        /// Frames without the ball that don't restart the wait for it to sit still, seconds.
+        public var stillGapSeconds = 0.25
         /// The ball has launched once it's this fraction of its radius off the spot.
         public var launchFraction = 0.4
         public var maxTrackSeconds = 1.0
@@ -96,6 +99,8 @@ public final class BallTracker {
     public private(set) var state: State = .learning
     /// Latest ball seen (for drawing).
     public private(set) var lastBall: BallObservation?
+    /// Why the tracker isn't ready yet, in words for the golfer (nil when there's nothing to say).
+    public private(set) var searchNote: String?
     public private(set) var address: BallObservation?
     public private(set) var track: [BallObservation] = []
     /// Diagnostics (tests and shot debugging).
@@ -197,6 +202,7 @@ public final class BallTracker {
 
     /// Starts over: relearns the empty mat.
     public func reset() {
+        searchNote = nil
         state = .learning
         learned = 0
         for i in learnSum.indices { learnSum[i] = 0 }
@@ -490,33 +496,69 @@ public final class BallTracker {
 
     private func search(_ blobs: [Blob], _ pixels: [UInt8], _ t: Double) -> Event? {
         let round = blobs.filter { isRound($0, moving: false) && (matOf($0).map(isStartSpot) ?? false) }
-        guard !round.isEmpty else { stillSamples = []; return nil }
+        // One odd frame (a shadow, the putter or a foot passing, camera noise) must not restart
+        // the wait: build 32 on the owner's mat saw the ball for minutes and never went ready.
+        if let last = stillSamples.last, t - last.t > config.stillGapSeconds { stillSamples = [] }
+        guard !round.isEmpty else {
+            if stillSamples.isEmpty {
+                let onSpot = blobs.filter { b in matOf(b).map(isStartSpot) ?? false }
+                    .min { abs($0.area - expectedAreaPx) < abs($1.area - expectedAreaPx) }
+                searchNote = onSpot.map { b in
+                    String(format: "Something on the spot, but it doesn't look like a ball (%.0f%% of a ball's size, %.1f:1 long). Press B with the putter and feet off the mat.",
+                           100 * b.area / expectedAreaPx, b.sigmaMajor / max(b.sigmaMinor, 0.1))
+                }
+            }
+            return nil
+        }
         let pick: Blob
         if let last = stillSamples.last, let near = round.min(by: { ($0.center - last.px).length < ($1.center - last.px).length }),
-           (near.center - last.px).length <= 3 * config.stillTolerancePx {
+           (near.center - last.px).length <= 3 * stillTolerancePx {
             pick = near
         } else {
             pick = round.min { abs($0.area - expectedAreaPx) < abs($1.area - expectedAreaPx) }!
         }
         let px = refine(pick, pixels, moving: false)
-        if let first = stillSamples.first, (px - first.px).length > config.stillTolerancePx {
+        // Moved (set down somewhere else, rolled): start the wait over.
+        if let c = Self.medianPoint(stillSamples.map(\.px)), (px - c).length > 4 * stillTolerancePx {
             stillSamples = []
         }
         stillSamples.append((t, px, pick.area))
+        stillSamples.removeAll { t - $0.t > 2 * config.stillSeconds }
         lastBall = observe(pick, pixels, t, moving: false)
-        guard let first = stillSamples.first, t - first.t >= config.stillSeconds else { return nil }
-        // At rest: the address is the average of the still frames.
+        guard let first = stillSamples.first, t - first.t >= config.stillSeconds,
+              let c = Self.medianPoint(stillSamples.map(\.px)) else {
+            searchNote = "Ball seen: hold still…"
+            return nil
+        }
+        // At rest: most frames within the wobble allowance of the median; the address is their mean.
+        let inliers = stillSamples.filter { ($0.px - c).length <= stillTolerancePx }
+        guard Double(inliers.count) >= 0.8 * Double(stillSamples.count) else {
+            let rms = (stillSamples.map { ($0.px - c).length * ($0.px - c).length }.reduce(0, +) / Double(stillSamples.count)).squareRoot()
+            searchNote = String(format: "Ball seen, but it won't sit still in the picture (wobble %.1f px). Is the camera or the mat moving?", rms)
+            return nil
+        }
         var mean = Vec2.zero
-        for s in stillSamples { mean += s.px }
-        mean = mean / Double(stillSamples.count)
+        for s in inliers { mean += s.px }
+        mean = mean / Double(inliers.count)
         guard let m = mat.matPoint(fromPixel: mean, lens: lens, heightM: Ball.radiusM) else { return nil }
         let obs = BallObservation(timestampSec: t, px: mean, mat: m, areaPx: pick.area)
         address = obs
         lastSeenAtAddress = t
         pendingLaunch = nil
         stillSamples = []
+        searchNote = nil
         state = .ready
         return .ready(obs)
+    }
+
+    /// Wobble allowed for a ball at rest: the configured pixels, or 12 % of the ball's radius on
+    /// a closer camera.
+    private var stillTolerancePx: Double { max(config.stillTolerancePx, 0.12 * ballRadiusPx) }
+
+    static func medianPoint(_ ps: [Vec2]) -> Vec2? {
+        guard !ps.isEmpty else { return nil }
+        let xs = ps.map(\.x).sorted(), ys = ps.map(\.y).sorted()
+        return Vec2(xs[xs.count / 2], ys[ys.count / 2])
     }
 
     private func ready(_ blobs: [Blob], _ pixels: [UInt8], _ t: Double) -> [Event] {
