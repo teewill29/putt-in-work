@@ -157,7 +157,7 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p snapshots
-          perl -e 'alarm 240; exec @ARGV' "$APP/Contents/MacOS/Putt In Work" --snapshots "$PWD/snapshots" \
+          perl -e 'alarm 600; exec @ARGV' "$APP/Contents/MacOS/Putt In Work" --snapshots "$PWD/snapshots" \
             || echo "snapshot run exited with $?"
           ls -la snapshots
 
@@ -168,6 +168,16 @@ jobs:
           path: snapshots/
           retention-days: 14
           if-no-files-found: warn
+
+      - name: Publish the screenshots to the snapshots release (remote look check)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "build ${{ github.run_number }} ${GITHUB_SHA::7}" > snapshots/BUILD.txt
+          gh release view snapshots >/dev/null 2>&1 || \
+            gh release create snapshots --prerelease --title "Look checks" --notes "Screenshots of the green from CI builds."
+          gh release upload snapshots snapshots/* --clobber
 
       - name: Zip
         run: ditto -c -k --sequesterRsrc --keepParent "$APP" PuttInWork.zip

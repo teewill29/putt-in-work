@@ -234,3 +234,38 @@ final class ParGimmeStrokesGainedTests: XCTestCase {
         XCTAssertNotNil(s.firstPuttLeaveM)
     }
 }
+
+final class SavedCourseTests: XCTestCase {
+    func testSavedCourseRoundTripsAndPlaysTheSame() throws {
+        let c = Course.generated(seed: 44, holes: 2)
+        let saved = c.savingGreens()
+        XCTAssertNotNil(saved.holes[0].green)
+        let back = try Course.decoded(try saved.encoded())
+        XCTAssertEqual(back.holes.count, 2)
+        for (a, b) in zip(c.holes, back.holes) {
+            XCTAssertEqual(c.green(for: a).heights, back.green(for: b).heights)
+            XCTAssertEqual(c.green(for: a).outline, back.green(for: b).outline)
+        }
+        var r1 = Round(course: c), r2 = Round(course: back)
+        let p1 = r1.play(rollOutSpeedMps: 1.2, launchSpeedMps: 1.5, startLineRad: 0.01)!
+        let p2 = r2.play(rollOutSpeedMps: 1.2, launchSpeedMps: 1.5, startLineRad: 0.01)!
+        XCTAssertEqual(p1.roll.finalPosition.x, p2.roll.finalPosition.x, accuracy: 1e-6)
+        XCTAssertEqual(p1.roll.finalPosition.y, p2.roll.finalPosition.y, accuracy: 1e-6)
+    }
+
+    func testCourseStimpAppliesToSavedGreens() {
+        var c = Course.generated(seed: 45, holes: 1).savingGreens()
+        c.stimpFt = 12
+        XCTAssertEqual(c.green(for: c.holes[0]).stimpFt, 12)
+    }
+}
+
+final class RoundSummaryCodingTests: XCTestCase {
+    func testSummaryEncodes() throws {
+        var r = Round(course: Course.generated(seed: 6, holes: 1))
+        r.gimmeM = 100
+        r.play(rollOutSpeedMps: 0.6, launchSpeedMps: 0.8, startLineRad: 0)
+        let data = try JSONEncoder().encode(RoundSummary(round: r))
+        XCTAssertGreaterThan(data.count, 50)
+    }
+}

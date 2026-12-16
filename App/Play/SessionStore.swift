@@ -39,6 +39,20 @@ final class SessionStore {
         }
     }
 
+    /// The round's summary (strokes gained, 3-putts, make % by distance) next to its putts.
+    func saveSummary(_ summary: RoundSummary, course: String) {
+        do {
+            try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+            let enc = JSONEncoder()
+            enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let safe = course.replacingOccurrences(of: "/", with: "-")
+            try enc.encode(summary).write(to: Self.folder.appendingPathComponent(baseName + " round " + safe + ".json"),
+                                          options: .atomic)
+        } catch {
+            lastError = "Couldn't save the round summary: \(error.localizedDescription)"
+        }
+    }
+
     static func openFolder() {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         NSWorkspace.shared.open(folder)

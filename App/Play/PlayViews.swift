@@ -40,7 +40,10 @@ struct TVHUD: View {
                     Spacer()
                     VStack(spacing: 16 * k) {
                         card(k)
-                        if let r = play.round, play.modeChoice.isRound, r.isFinished { scorecard(r, k) }
+                        if let r = play.round, play.modeChoice.isRound, r.isFinished {
+                            scorecard(r, k)
+                            if let s = play.summary { summaryCard(s, k) }
+                        }
                     }
                     Spacer()
                 }
@@ -121,6 +124,31 @@ struct TVHUD: View {
         .background(RoundedRectangle(cornerRadius: 22 * k).fill(Color.black.opacity(0.6)))
     }
 
+    /// End of round: strokes gained against the baseline and where the strokes went.
+    private func summaryCard(_ s: RoundSummary, _ k: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 8 * k) {
+            HStack(spacing: 40 * k) {
+                stat("Strokes gained vs \(s.baselineName)", String(format: "%+.1f", s.strokesGained), k)
+                stat("Putts", "\(s.strokes)", k)
+                stat("1-putts", "\(s.onePutts)", k)
+                stat("3-putts", "\(s.threePutts)", k)
+                stat("First-putt leave", s.firstPuttLeaveM.map(PlayController.lengthText) ?? "—", k)
+            }
+            HStack(spacing: 26 * k) {
+                ForEach(s.bands.filter { $0.attempts > 0 }, id: \.label) { b in
+                    VStack(spacing: 2 * k) {
+                        Text(b.label).font(.system(size: 22 * k, weight: .medium)).opacity(0.75)
+                        Text("\(b.makes)/\(b.attempts) made").font(.system(size: 28 * k, weight: .bold))
+                        Text(String(format: "SG %+.1f", b.strokesGained)).font(.system(size: 28 * k, weight: .bold))
+                            .foregroundColor(b.strokesGained >= 0 ? .green : .orange)
+                    }
+                }
+            }
+        }
+        .padding(24 * k)
+        .background(RoundedRectangle(cornerRadius: 22 * k).fill(Color.black.opacity(0.6)))
+    }
+
     private func stat(_ label: String, _ value: String, _ k: CGFloat) -> some View {
         VStack(spacing: 2 * k) {
             Text(value).font(.system(size: 50 * k, weight: .bold, design: .rounded))
@@ -156,13 +184,22 @@ struct PlayPanel: View {
                 }
                 HStack(spacing: 10) {
                     if play.modeChoice.isRound {
+                        Picker("Course", selection: $play.courseIndex) {
+                            ForEach(0..<PlayController.courses.count, id: \.self) { i in Text(PlayController.courses[i].name).tag(i) }
+                            Text("New random course").tag(PlayController.courses.count)
+                        }
+                        .frame(width: 240)
+                        .disabled(play.rolling || play.preparing != nil)
+                        Stepper(value: $play.gimmeFt, in: 0...10, step: 1) {
+                            Text(play.gimmeFt > 0 ? "Gimme \(Int(play.gimmeFt)) ft" : "Gimme off")
+                        }
                         Text(play.targetText).font(.system(size: 22, weight: .bold)).frame(minWidth: 60)
                         Button("Aim ←") { play.arrow(left: true) }
                         Button("Aim →") { play.arrow(left: false) }
                         Button("Reset aim (A)") { play.resetAim() }
                         Button("Pick up") { play.pickUp() }
                         Button("Next hole (Return)") { play.skip() }
-                        Button("New course") { play.newSession() }
+                        Button("Restart round") { play.newSession() }
                         Text(String(format: "stimp %g", play.round?.green.stimpFt ?? play.stimpFt)).foregroundColor(.secondary)
                     } else {
                         Text("Hole").font(.headline)
@@ -192,7 +229,7 @@ struct PlayPanel: View {
                     Text(play.screenNote).font(.callout).foregroundColor(.secondary)
                 }
                 Text(play.modeChoice.isRound
-                     ? "←/→ = aim half a cup · A = aim at the hole · G = slope grid · Return = next hole when done · B = check for ball"
+                     ? "Click the green on the TV to aim · ←/→ = aim half a cup · A = aim at the hole · G = slope grid · Return = next hole when done · B = check for ball"
                      : "↑/↓ = hole ±1 ft · ←/→ = green speed · G = slope grid · Return or Page Down = next hole · B = check for ball")
                     .font(.caption).foregroundColor(.secondary)
             }

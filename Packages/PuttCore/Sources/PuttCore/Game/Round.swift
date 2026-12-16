@@ -6,6 +6,17 @@ public struct CourseHole: Equatable, Sendable, Codable {
     public var cupIndex: Int
     public var start: Vec2
     public var par: Int
+    /// The green itself, for saved courses (loads instantly and never changes if the generator
+    /// does). Nil: made from `greenSeed`.
+    public var green: Green?
+
+    public init(greenSeed: UInt64, cupIndex: Int, start: Vec2, par: Int, green: Green? = nil) {
+        self.greenSeed = greenSeed
+        self.cupIndex = cupIndex
+        self.start = start
+        self.par = par
+        self.green = green
+    }
 }
 
 public struct Course: Equatable, Sendable, Codable {
@@ -39,7 +50,30 @@ public struct Course: Equatable, Sendable, Codable {
         return Course(name: "Course \(seed % 100_000)", seed: seed, stimpFt: stimpFt, holes: holes)
     }
 
-    public func green(for hole: CourseHole) -> Green { GreenGenerator.make(seed: hole.greenSeed, stimpFt: stimpFt) }
+    public func green(for hole: CourseHole) -> Green {
+        if var g = hole.green {
+            g.stimpFt = stimpFt
+            return g
+        }
+        return GreenGenerator.make(seed: hole.greenSeed, stimpFt: stimpFt)
+    }
+
+    /// The same course with every green stored in it: a saved course (SPEC.md "18 holes").
+    public func savingGreens() -> Course {
+        var c = self
+        for i in c.holes.indices where c.holes[i].green == nil {
+            c.holes[i].green = GreenGenerator.make(seed: c.holes[i].greenSeed, stimpFt: stimpFt)
+        }
+        return c
+    }
+
+    public func encoded() throws -> Data {
+        let e = JSONEncoder()
+        e.outputFormatting = [.sortedKeys]
+        return try e.encode(self)
+    }
+
+    public static func decoded(_ data: Data) throws -> Course { try JSONDecoder().decode(Course.self, from: data) }
 }
 
 /// A putt played on a sloped green.

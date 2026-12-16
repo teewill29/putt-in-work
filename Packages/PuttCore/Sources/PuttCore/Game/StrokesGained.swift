@@ -31,8 +31,8 @@ public struct PuttingBaseline: Sendable {
 }
 
 /// A round's putting numbers (SPEC.md "18 holes": strokes gained at the end of a round).
-public struct RoundSummary: Sendable {
-    public struct Band: Sendable, Equatable {
+public struct RoundSummary: Sendable, Codable {
+    public struct Band: Sendable, Equatable, Codable {
         public var label: String
         public var loM: Double
         public var hiM: Double
@@ -83,7 +83,7 @@ public struct RoundSummary: Sendable {
         let edges = Self.bandEdgesFt.map(Units.meters(fromFeet:))
         var bands: [Band] = []
         for (k, lo) in edges.enumerated() {
-            let hi = k + 1 < edges.count ? edges[k + 1] : .infinity
+            let hi = k + 1 < edges.count ? edges[k + 1] : 1000  // finite, so it encodes as JSON
             let loFt = Int(Self.bandEdgesFt[k])
             let label = k + 1 < edges.count ? "\(loFt)–\(Int(Self.bandEdgesFt[k + 1])) ft" : "\(loFt)+ ft"
             bands.append(Band(label: label, loM: lo, hiM: hi))

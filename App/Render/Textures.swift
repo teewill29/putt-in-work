@@ -177,25 +177,47 @@ enum Textures {
         }
     }
 
-    /// A ring of tree tops for the horizon: transparent above the canopy line. Tiles horizontally.
+    /// A ring of tree tops for the horizon: rounded crowns of different sizes and greens,
+    /// transparent above the canopy. Tiles horizontally. (Build 38's noise outline looked like
+    /// jagged mountains.)
     static func treeLine() -> NSImage {
         let w = 2048, h = 256
-        let n1 = Noise(period: 24, seed: 5), n2 = Noise(period: 96, seed: 9), n3 = Noise(period: 300, seed: 13)
+        var rng = SplitMix64(seed: 77)
+        func rnd() -> Double { Double(rng.next() % 1_000_000) / 1_000_000 }
+        // Crowns: (center x, crown center height from the bottom, radius, shade).
+        var crowns: [(Double, Double, Double, Double)] = []
+        var x = 0.0
+        while x < Double(w) {
+            let r = 18 + 34 * rnd()
+            crowns.append((x, 70 + 90 * rnd(), r, 0.75 + 0.5 * rnd()))
+            x += r * (0.7 + 0.5 * rnd())
+        }
+        let leaf = Noise(period: 512, seed: 9)
         var px = [UInt8](repeating: 0, count: w * h * 4)
-        for x in 0..<w {
-            let u = Double(x) / Double(w)
-            let top = 0.35 + 0.30 * n1.value(u * 24, 0.5) + 0.20 * n2.value(u * 96, 0.5) + 0.06 * n3.value(u * 300, 0.5)
-            let topRow = Int(Double(h) * (1 - min(0.97, top)))
-            for y in 0..<h where y >= topRow {
-                let depth = Double(y - topRow) / Double(h)
-                let leaf = n3.value(u * 300, Double(y) * 0.09)
-                let shade = 0.55 + 0.45 * leaf - 0.35 * depth
-                let edge = min(1, Double(y - topRow) / 3)
-                let i = (y * w + x) * 4
-                let a = edge
-                px[i] = UInt8(max(0, min(255, (0.10 * shade) * 255 * a)))
-                px[i + 1] = UInt8(max(0, min(255, (0.20 * shade + 0.02) * 255 * a)))
-                px[i + 2] = UInt8(max(0, min(255, (0.09 * shade) * 255 * a)))
+        for xi in 0..<w {
+            for yi in 0..<h {
+                let yUp = Double(h - 1 - yi)  // height above the image bottom
+                var best: (d: Double, shade: Double, depth: Double)? = nil
+                for c in crowns {
+                    // Wrap around so the strip tiles.
+                    var dx = abs(Double(xi) - c.0)
+                    dx = min(dx, Double(w) - dx)
+                    if dx > c.2 { continue }
+                    let top = c.1 + (c.2 * c.2 - dx * dx).squareRoot()
+                    if yUp <= top {
+                        let depth = (top - yUp) / c.2
+                        if best == nil || c.1 > best!.depth { best = (top - yUp, c.3, c.1) }
+                        _ = depth
+                    }
+                }
+                guard let b = best else { continue }
+                let a = min(1, b.d / 2)
+                let n = leaf.value(Double(xi) / 4, Double(yi) / 4)
+                let light = min(1.2, 0.55 + 0.35 * n + 0.25 * max(0, 1 - b.d / 40)) * b.shade
+                let i = (yi * w + xi) * 4
+                px[i] = UInt8(max(0, min(255, (0.09 * light) * 255 * a)))
+                px[i + 1] = UInt8(max(0, min(255, (0.22 * light + 0.02) * 255 * a)))
+                px[i + 2] = UInt8(max(0, min(255, (0.08 * light) * 255 * a)))
                 px[i + 3] = UInt8(a * 255)
             }
         }

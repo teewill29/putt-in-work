@@ -36,18 +36,18 @@ final class SceneKitGreen: GreenRenderer {
     static let relief = 2.0
     private var gridFlows = false
 
-    private let zoneNode = SCNNode()
-    var zoneRadiusM: Double? {
-        didSet {
-            guard let r = zoneRadiusM else { zoneNode.isHidden = true; return }
-            let tube = SCNTube(innerRadius: CGFloat(r - 0.012), outerRadius: CGFloat(r + 0.012), height: 0.002)
-            tube.radialSegmentCount = 96
-            tube.firstMaterial = Self.unlit(NSColor(white: 1, alpha: 0.55))
-            tube.firstMaterial?.writesToDepthBuffer = false
-            zoneNode.geometry = tube
-            zoneNode.renderingOrder = 4
-            zoneNode.isHidden = false
-        }
+    private var zoneNode: SCNNode?
+    /// The ring around the cup (climb zone, or the round's gimme circle), draped on the turf.
+    var zoneRadiusM: Double? { didSet { buildZoneRing() } }
+
+    private func buildZoneRing() {
+        zoneNode?.removeFromParentNode()
+        zoneNode = nil
+        guard let r = zoneRadiusM, r > 0, green != nil else { return }
+        let pts = (0...96).map { cupPos + Vec2.unit(angleRad: Double($0) / 96 * 2 * Double.pi) * r }
+        let ring = ribbon(pts, width: 0.03, color: NSColor(white: 1, alpha: 0.8), lift: 0.012)
+        scene.rootNode.addChildNode(ring)
+        zoneNode = ring
     }
 
     var slopeGridVisible = true {
@@ -151,9 +151,6 @@ final class SceneKitGreen: GreenRenderer {
         decal.geometry!.materials = [dm, dm, dm]
         decal.position = SCNVector3(0, 0.0015, 0)
         cupNode.addChildNode(decal)
-        zoneNode.position = SCNVector3(0, 0.003, 0)
-        zoneNode.isHidden = true
-        cupNode.addChildNode(zoneNode)
         scene.rootNode.addChildNode(cupNode)
 
         // Flagstick 7 ft, flag.
@@ -164,11 +161,11 @@ final class SceneKitGreen: GreenRenderer {
         stick.castsShadow = true
         flagNode.addChildNode(stick)
         let flag = SCNNode(geometry: SCNPlane(width: 0.5, height: 0.34))
+        // Unlit red: the flag must read as red from 8 ft whatever the light (it showed black on
+        // the owner's TV in build 38).
         let flagM = SCNMaterial()
-        flagM.lightingModel = .lambert
-        flagM.diffuse.contents = NSColor(calibratedRed: 0.85, green: 0.06, blue: 0.08, alpha: 1)
-        // Cloth glows a little: never black when the sun is behind it.
-        flagM.emission.contents = NSColor(calibratedRed: 0.45, green: 0.02, blue: 0.03, alpha: 1)
+        flagM.lightingModel = .constant
+        flagM.diffuse.contents = NSColor(calibratedRed: 0.86, green: 0.07, blue: 0.08, alpha: 1)
         flagM.isDoubleSided = true
         flag.geometry!.firstMaterial = flagM
         flag.pivot = SCNMatrix4MakeTranslation(0.25, 0, 0)
@@ -222,6 +219,7 @@ final class SceneKitGreen: GreenRenderer {
         cupNode.position = pos(c)
         orient(cupNode, at: c)
         flagNode.position = pos(c)
+        buildZoneRing()
         setAim(aim)
         placeCamera()
         scnView.setNeedsDisplay(scnView.bounds)
@@ -298,6 +296,14 @@ final class SceneKitGreen: GreenRenderer {
                 done()
             }
         }
+    }
+
+    /// The point on the green under `viewPoint` (in the SceneKit view's coordinates), for click to aim.
+    func greenPoint(atViewPoint viewPoint: CGPoint) -> Vec2? {
+        guard let t = terrain else { return nil }
+        let hits = scnView.hitTest(viewPoint, options: [.rootNode: t, .ignoreHiddenNodes: true])
+        guard let w = hits.first?.worldCoordinates else { return nil }
+        return Vec2(Double(-w.z), Double(-w.x))
     }
 
     // MARK: Offscreen (CI snapshots)
@@ -476,8 +482,8 @@ final class SceneKitGreen: GreenRenderer {
                     let c = a + (e - a) * f
                     verts.append(pos(c + n, 0.012))
                     verts.append(pos(c - n, 0.012))
-                    uvs.append(CGPoint(x: f * len / 0.12, y: 0))
-                    uvs.append(CGPoint(x: f * len / 0.12, y: 1))
+                    uvs.append(CGPoint(x: f * len / 0.2, y: 0))
+                    uvs.append(CGPoint(x: f * len / 0.2, y: 1))
                 }
                 for s in 0..<3 {
                     let k = k0 + Int32(2 * s)
@@ -490,6 +496,7 @@ final class SceneKitGreen: GreenRenderer {
             m.lightingModel = .constant
             m.diffuse.contents = Textures.dash(color: buckets[b].1)
             m.diffuse.wrapS = .repeat
+            m.diffuse.mipFilter = .linear  // far dashes blur instead of sparkling
             m.isDoubleSided = true
             m.writesToDepthBuffer = false
             m.transparencyMode = .aOne
@@ -515,8 +522,8 @@ final class SceneKitGreen: GreenRenderer {
         while gx <= hi.x { let x = gx; trace({ Vec2(x, $0) }, from: lo.y, to: hi.y); gx += 1 }
         var gy = lo.y.rounded(.down)
         while gy <= hi.y { let yy = gy; trace({ Vec2($0, yy) }, from: lo.x, to: hi.x); gy += 1 }
-        let gridColor = NSColor(white: 1, alpha: 0.5)
-        for l in lines { root.addChildNode(ribbon(l, width: 0.022, color: gridColor, lift: 0.01)) }
+        let gridColor = NSColor(white: 1, alpha: 0.6)
+        for l in lines { root.addChildNode(ribbon(l, width: 0.03, color: gridColor, lift: 0.01)) }
         // Flow: slide every dash pattern downhill, whole texture periods per loop so it doesn't jump.
         let mats = materials
         let flow = SCNAction.customAction(duration: 1) { _, elapsed in

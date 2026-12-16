@@ -35,6 +35,33 @@ final class PlayController: ObservableObject {
     @Published private(set) var climbCleared: Int?
     @Published private(set) var climbBest: Int?
     @Published private(set) var saveNote: String?
+    /// Which course 18 holes plays: an index into `courses`, or `courses.count` for a new random one.
+    @Published var courseIndex = 0 {
+        didSet { if courseIndex != oldValue { UserDefaults.standard.set(courseIndex, forKey: "round.course"); if modeChoice.isRound { startRound() } } }
+    }
+    /// Gimme circle radius in feet, 0 = off (owner: settable 1–10 ft).
+    @Published var gimmeFt: Double = 2 {
+        didSet {
+            UserDefaults.standard.set(gimmeFt, forKey: "round.gimmeFt")
+            if var r = round { r.gimmeM = Units.meters(fromFeet: gimmeFt); round = r }
+            if modeChoice.isRound, !rolling { renderer?.zoneRadiusM = gimmeFt > 0 ? Units.meters(fromFeet: gimmeFt) : nil }
+        }
+    }
+    @Published private(set) var summary: RoundSummary?
+    private var clickTarget: ClickTarget?
+
+    /// Saved courses shipped in the app (App/Courses/*.json), in file-name order.
+    static let courses: [(name: String, url: URL)] = {
+        let urls = (Bundle.main.urls(forResourcesWithExtension: "json", subdirectory: nil) ?? [])
+            .filter { $0.lastPathComponent.first?.isNumber == true }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        return urls.map { u in
+            let stem = u.deletingPathExtension().lastPathComponent
+            let name = stem.split(separator: "-", maxSplits: 1).last.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? stem
+            return (name, u)
+        }
+    }()
+
     @Published var gridVisible = true { didSet { renderer?.slopeGridVisible = gridVisible; UserDefaults.standard.set(!gridVisible, forKey: "play.gridHidden") } }
 
     private var drill: DistanceDrill
@@ -53,6 +80,8 @@ final class PlayController: ObservableObject {
         holeTargetM = drill.currentTargetM
         climbBest = d.integer(forKey: "drill.climbBest") > 0 ? d.integer(forKey: "drill.climbBest") : nil
         gridVisible = !d.bool(forKey: "play.gridHidden")
+        if d.object(forKey: "round.gimmeFt") != nil { gimmeFt = min(10, max(0, d.double(forKey: "round.gimmeFt"))) }
+        courseIndex = min(max(0, d.integer(forKey: "round.course")), Self.courses.count)
     }
 
     // MARK: Window
@@ -86,11 +115,27 @@ final class PlayController: ObservableObject {
         hud.frame = container.bounds
         hud.autoresizingMask = [.width, .height]
         container.addSubview(hud)
+        let target = ClickTarget { [weak self, weak container] p in
+            guard let container else { return }
+            self?.clicked(atContainerPoint: p, in: container)
+        }
+        container.addGestureRecognizer(NSClickGestureRecognizer(target: target, action: #selector(ClickTarget.fire(_:))))
+        clickTarget = target
         w.contentView = container
         w.orderFront(nil)
         window = w
         isOpen = true
         if modeChoice.isRound, round == nil { startRound() } else { showCurrent() }
+    }
+
+    /// Click to aim: a click on the green on the TV puts the aim marker there (round only).
+    private func clicked(atContainerPoint p: CGPoint, in container: NSView) {
+        guard modeChoice.isRound, !rolling, var r = round, !r.holeDone, let rend = renderer else { return }
+        let local = rend.view.convert(p, from: container)
+        guard let g = rend.greenPoint(atViewPoint: local) else { return }
+        r.aimPoint = g
+        round = r
+        rend.setAim(g)
     }
 
     func closeTV() {
@@ -147,6 +192,11 @@ final class PlayController: ObservableObject {
             lastGreenPutt = nil
             store.add(PuttRecord(green: p, hole: hole, green: green, aimOffsetM: aimOffset))
             saveNote = store.lastError
+            if r.isFinished {
+                let s = RoundSummary(round: r)
+                summary = s
+                store.saveSummary(s, course: r.course.name)
+            }
             rend.play(p.roll) { [weak self] in
                 guard let self else { return }
                 self.rolling = false
@@ -285,15 +335,34 @@ final class PlayController: ObservableObject {
 
     func startRound() {
         guard preparing == nil else { return }
-        preparing = "Building 18 greens…"
         let stimp = stimpFt
+        let gimme = Units.meters(fromFeet: gimmeFt)
+        let saved = courseIndex < Self.courses.count ? Self.courses[courseIndex] : nil
+        preparing = saved.map { "Loading \($0.name)…" } ?? "Building 18 greens…"
         let seed = UInt64(Date().timeIntervalSince1970 * 1000) & 0xFFFF_FFFF
         lastGreenPutt = nil
+        summary = nil
         Task { [weak self] in
-            let r = await Task.detached(priority: .userInitiated) { Round(course: Course.generated(seed: seed, stimpFt: stimp)) }.value
+            let r: Round? = await Task.detached(priority: .userInitiated) { () -> Round? in
+                var course: Course
+                if let saved {
+                    guard let data = try? Data(contentsOf: saved.url), let c = try? Course.decoded(data) else { return nil }
+                    course = c
+                } else {
+                    course = Course.generated(seed: seed)
+                }
+                course.stimpFt = stimp
+                var round = Round(course: course)
+                round.gimmeM = gimme
+                return round
+            }.value
             guard let self else { return }
-            self.round = r
             self.preparing = nil
+            guard let r else {
+                self.rejection = "Couldn't load that course."
+                return
+            }
+            self.round = r
             self.showCurrent()
         }
     }
@@ -317,8 +386,8 @@ final class PlayController: ObservableObject {
         guard let rend = renderer else { holeTargetM = drill.currentTargetM; return }
         if modeChoice.isRound {
             guard let r = round else { return }
-            rend.zoneRadiusM = nil
-            rend.load(green: r.green, id: "course-\(r.course.seed)-\(r.holeIndex)")
+            rend.zoneRadiusM = r.gimmeM > 0 ? r.gimmeM : nil
+            rend.load(green: r.green, id: "course-\(r.course.name)-\(r.course.seed)-\(r.holeIndex)")
             rend.place(ball: r.ball, cup: r.cup, aim: r.aimPoint)
         } else {
             holeTargetM = drill.currentTargetM
@@ -416,8 +485,10 @@ final class PlayController: ObservableObject {
             let card = r.scorecard
             guard !card.isEmpty else { return [] }
             let tp = r.toPar
-            return ["\(tp == 0 ? "E" : (tp > 0 ? "+\(tp)" : "\(tp)")) thru \(card.count)",
-                    "\(card.reduce(0) { $0 + $1.strokes }) putts"]
+            let s = RoundSummary(round: r)
+            return ["\(r.course.name) · \(tp == 0 ? "E" : (tp > 0 ? "+\(tp)" : "\(tp)")) thru \(card.count)",
+                    "\(s.strokes) putts · \(s.threePutts) three-putt\(s.threePutts == 1 ? "" : "s")",
+                    String(format: "Strokes gained %+.1f", s.strokesGained)]
         }
         var l: [String] = []
         if drill.climbRung != nil {
@@ -508,6 +579,13 @@ final class PlayController: ObservableObject {
         if abs(deg) < 0.05 { return "0.0°" }
         return String(format: "%.1f° %@", abs(deg), deg > 0 ? "L" : "R")
     }
+}
+
+/// Target-action shim for the TV's click recognizer.
+final class ClickTarget: NSObject {
+    private let action: (CGPoint) -> Void
+    init(_ action: @escaping (CGPoint) -> Void) { self.action = action }
+    @objc func fire(_ g: NSClickGestureRecognizer) { action(g.location(in: g.view)) }
 }
 
 /// Borderless full-screen window on the TV that can still take keys.

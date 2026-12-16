@@ -14,15 +14,16 @@ enum SnapshotRunner {
         let size = CGSize(width: 1920, height: 1080)
         let r = SceneKitGreen()
 
-        func save(_ name: String) {
+        func save(_ name: String, size: CGSize = CGSize(width: 1920, height: 1080), jpeg: Bool = false) {
             let (img, how) = r.snapshot(size: size)
             guard let img, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
-                  let png = rep.representation(using: .png, properties: [:]) else {
+                  let data = jpeg ? rep.representation(using: .jpeg, properties: [.compressionFactor: 0.8])
+                                  : rep.representation(using: .png, properties: [:]) else {
                 log.append("\(name): failed (\(how))")
                 return
             }
             do {
-                try png.write(to: dir.appendingPathComponent(name + ".png"))
+                try data.write(to: dir.appendingPathComponent(name + (jpeg ? ".jpg" : ".png")))
                 log.append("\(name): ok (\(how))")
             } catch {
                 log.append("\(name): write failed \(error)")
@@ -38,31 +39,34 @@ enum SnapshotRunner {
         r.zoneRadiusM = DistanceDrill.climbZoneM(forDistanceM: thirty)
         r.place(ball: .zero, cup: Vec2(thirty, 0), aim: Vec2(thirty, 0))
         save("climb-30ft")
-        r.zoneRadiusM = nil
 
-        // Round: the first holes of a fixed course, grid on and off, aim moved, and from above.
-        var round = Round(course: Course.generated(seed: 20_261_216, holes: 3))
-        for h in 1...3 {
-            r.load(green: round.green, id: "hole\(h)")
-            r.slopeGridVisible = true
-            r.place(ball: round.ball, cup: round.cup, aim: round.aimPoint)
-            save("hole\(h)-grid")
-            r.slopeGridVisible = false
-            save("hole\(h)-nogrid")
-            if h == 1 {
-                round.moveAim(leftByM: 2 * Cup.radiusM * 2)
-                r.slopeGridVisible = true
-                r.setAim(round.aimPoint)
-                save("hole1-aim-2cups-left")
-                round.resetAim()
+        // Every hole of every saved course: the player's view (grid on, 2 ft gimme ring) and from above.
+        let small = CGSize(width: 960, height: 540)
+        for (ci, entry) in PlayController.courses.enumerated() {
+            guard let data = try? Data(contentsOf: entry.url), let course = try? Course.decoded(data) else {
+                log.append("\(entry.name): could not load")
+                continue
             }
-            r.slopeGridVisible = true
-            r.lookTopDown()
-            save("hole\(h)-top")
-            log.append(String(format: "hole%d: %.1f ft, rise %.1f in, par %d", h,
-                              Units.feet(fromMeters: round.distanceToCupM), Units.inches(fromMeters: round.riseToCupM),
-                              round.hole.par))
-            round.nextHole()
+            for (hi, hole) in course.holes.enumerated() {
+                let g = course.green(for: hole)
+                let cup = g.cups[hole.cupIndex]
+                let tag = String(format: "c%d-%@-h%02d", ci + 1, entry.name.lowercased(), hi + 1)
+                r.zoneRadiusM = Units.meters(fromFeet: 2)
+                r.load(green: g, id: tag)
+                r.slopeGridVisible = true
+                r.place(ball: hole.start, cup: cup, aim: cup)
+                save(tag, size: small, jpeg: true)
+                if hi == 0 {
+                    r.slopeGridVisible = false
+                    save(tag + "-nogrid", size: small, jpeg: true)
+                    r.slopeGridVisible = true
+                }
+                r.lookTopDown()
+                save(tag + "-top", size: small, jpeg: true)
+                log.append(String(format: "%@ hole %d: %.1f ft, rise %.1f in, par %d", entry.name, hi + 1,
+                                  Units.feet(fromMeters: (cup - hole.start).length),
+                                  Units.inches(fromMeters: g.rise(from: hole.start, to: cup)), hole.par))
+            }
         }
         try? log.joined(separator: "\n").write(to: dir.appendingPathComponent("log.txt"), atomically: true, encoding: .utf8)
         print(log.joined(separator: "\n"))
