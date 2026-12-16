@@ -43,6 +43,12 @@ Two windows: the **TV window** (fullscreen on the external display) shows Play a
 - **Stats:** history, trends, CSV export.
 - **Settings:** stimp, units, green, controls.
 
+**Final layout (owner, Dec 16 2026):**
+- **TV window (above the Mac):** the sim, GSPro-style: the green, the roll, and the shot numbers on screen.
+- **Mac window, split view:** left = the live camera feed with the tracking overlay (zone band, ball, track), so he can spot-check when something isn't reading. Right = **slow-motion replay** of the last putt (contact and roll) once it's done, with the numbers under it: ball speed, start line, and from Phase 3 putter speed, path, tempo and estimated face angle.
+- Replay source: the app keeps the last ~3 s of the tracking-zone crop in memory (luma, about 0.8 MB a frame at the current crop, ~140 MB for 3 s at 60 fps; color would cost ~1.5× more) and plays it at ¼ speed with the ball's track drawn on. At 60 fps contact itself is 1–2 frames, so the replay shows the strike and launch, not the face compressing the ball. A faster camera would make it smoother.
+- Builds in stages: the live feed exists (Putt test). Replay + numbers panel come with the Play screen (Phase 1). Putter numbers need putter tracking (Phase 3); until then the panel shows ball numbers only.
+
 ## Shot detection (live and file)
 
 State machine:
