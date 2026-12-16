@@ -1,0 +1,148 @@
+import XCTest
+@testable import PuttCore
+
+final class ClimbLadderTests: XCTestCase {
+    private func shot(_ v: Double) -> ShotMeasurement {
+        ShotMeasurement(speedMps: v * 1.3, directionRad: 0, impactTimeSec: 0, decelMps2: 0.25, pointCount: 40, spanSec: 0.8,
+                        lineRmsM: 0.001, alongRmsM: 0.0005, rollEquivalentSpeedMps: v)
+    }
+
+    func testZone() {
+        XCTAssertEqual(DistanceDrill.climbZoneM(forDistanceM: Units.meters(fromFeet: 3)), Units.meters(fromFeet: 1), accuracy: 1e-12)
+        XCTAssertEqual(DistanceDrill.climbZoneM(forDistanceM: Units.meters(fromFeet: 30)), Units.meters(fromFeet: 3), accuracy: 1e-12)
+    }
+
+    func testEarnsRungsAndScores() {
+        var d = DistanceDrill(mode: .climb(distancesM: [Units.meters(fromFeet: 3), Units.meters(fromFeet: 6)]), stimpFt: 10)
+        let aR = GreenSpeed.rollingResistanceMps2(stimpFt: 10)
+        func v(_ ft: Double) -> Double { (2 * aR * Units.meters(fromFeet: ft)).squareRoot() }
+        d.play(shot(v(1.5)))                 // 1.5 ft short of 3: miss, repeat
+        XCTAssertEqual(d.climbRung?.index, 0)
+        d.play(shot(v(3.6)))                 // through the hole at a dying pace: holed
+        XCTAssertEqual(d.climbRung?.index, 1)
+        XCTAssertEqual(Units.feet(fromMeters: d.currentTargetM), 6, accuracy: 1e-9)
+        d.play(shot(v(5.3)))                 // 0.7 ft short of 6: inside 1 ft, top rung cleared
+        XCTAssertEqual(d.lastClimbScore, 3)
+        XCTAssertEqual(d.climbRung?.index, 0)
+        XCTAssertEqual(d.climbPutts, 0)
+    }
+}
+
+final class RoundTests: XCTestCase {
+    func testCourseIsRepeatableAndPlayable() {
+        let a = Course.generated(seed: 11, holes: 4), b = Course.generated(seed: 11, holes: 4)
+        XCTAssertEqual(a, b)
+        XCTAssertEqual(a.holes.count, 4)
+        for h in a.holes {
+            let g = a.green(for: h)
+            let d = (g.cups[h.cupIndex] - h.start).length
+            XCTAssertTrue((Units.meters(fromFeet: 8)...Units.meters(fromFeet: 45)).contains(d))
+        }
+    }
+
+    /// Speed and line that hole out from `from` on `g`, found by search (the "perfect read").
+    private func perfectPutt(_ r: Round) -> (v: Double, line: Double) {
+        let sim = RollSimulator(sampleIntervalSec: 0.05)
+        var best = (v: 1.0, line: 0.0, d: Double.infinity)
+        let base = r.aimRad
+        for li in -40...40 {
+            let line = Double(li) * 0.0025
+            var lo = 0.2, hi = 6.0
+            for _ in 0..<30 {
+                let mid = (lo + hi) / 2
+                let res = sim.simulate(on: r.green, from: r.ball, launchSpeedMps: mid, directionRad: base + line)
+                // Distance travelled toward the cup's line past the cup?
+                let toCup = r.cup - r.ball
+                if (res.finalPosition - r.ball).dot(toCup.normalized) < toCup.length + 0.25 { lo = mid } else { hi = mid }
+            }
+            let v = (lo + hi) / 2
+            let res = sim.simulate(on: r.green, from: r.ball, launchSpeedMps: v, directionRad: base + line, cup: r.cup)
+            if res.outcome == .holed { return (v, line) }
+            let miss = res.samples.map { ($0.position - r.cup).length }.min() ?? .infinity
+            if miss < best.d { best = (v, line, miss) }
+        }
+        return (best.v, best.line)
+    }
+
+    func testHoleOutAndScorecard() {
+        var r = Round(course: Course.generated(seed: 5, holes: 2))
+        let p = perfectPutt(r)
+        let putt = r.play(rollOutSpeedMps: p.v, launchSpeedMps: p.v * 1.3, startLineRad: p.line)!
+        XCTAssertTrue(putt.holed, "the searched read should drop")
+        XCTAssertTrue(r.holeDone)
+        XCTAssertEqual(r.scorecard.map(\.strokes), [1])
+        XCTAssertEqual(r.toPar, -1)
+        r.nextHole()
+        XCTAssertEqual(r.holeIndex, 1)
+        XCTAssertFalse(r.holeDone)
+        XCTAssertEqual(r.aimPoint, r.cup)
+    }
+
+    func testNextPuttFromWhereItStopped() {
+        var r = Round(course: Course.generated(seed: 6, holes: 1))
+        let start = r.ball
+        let putt = r.play(rollOutSpeedMps: 0.6, launchSpeedMps: 0.8, startLineRad: 0)!
+        XCTAssertFalse(putt.holed)
+        XCTAssertEqual(r.ball, putt.roll.finalPosition)
+        XCTAssertNotEqual(r.ball, start)
+        XCTAssertEqual(r.strokes, [1])
+        XCTAssertEqual(r.aimPoint, r.cup)
+    }
+
+    func testOutOfBoundsIsReplacedWithPenalty() {
+        var r = Round(course: Course.generated(seed: 8, holes: 1))
+        // Aim directly away from the cup, very hard: off the green and far beyond.
+        r.aimPoint = r.ball + (r.ball - r.cup)
+        let putt = r.play(rollOutSpeedMps: 6, launchSpeedMps: 8, startLineRad: 0)!
+        XCTAssertTrue(putt.outOfBounds)
+        XCTAssertTrue(r.green.contains(r.ball))
+        XCTAssertEqual(r.strokes, [2])
+    }
+
+    func testPickUpAtMaxStrokes() {
+        var r = Round(course: Course.generated(seed: 9, holes: 1))
+        r.maxStrokes = 3
+        for _ in 0..<3 { r.play(rollOutSpeedMps: 0.05, launchSpeedMps: 0.07, startLineRad: 0) }
+        XCTAssertTrue(r.holeDone)
+        XCTAssertEqual(r.scorecard.first?.strokes, 3)
+        XCTAssertNil(r.play(rollOutSpeedMps: 1, launchSpeedMps: 1, startLineRad: 0))
+    }
+
+    func testAimOffset() {
+        var r = Round(course: Course.generated(seed: 10, holes: 1))
+        r.moveAim(leftByM: 0.108)
+        XCTAssertEqual(r.aimOffsetM, 0.108, accuracy: 1e-9)
+        r.resetAim()
+        XCTAssertEqual(r.aimOffsetM, 0, accuracy: 1e-12)
+    }
+}
+
+final class FeelDistanceTests: XCTestCase {
+    func testRuleMatchesTheSimulatorOnSlopes() {
+        // Straight uphill / downhill planes: the putt that rolls `path` needs the flat speed of the feel distance.
+        for slope in [-0.02, 0.0, 0.015, 0.03] {
+            let grid = HeightGrid(min: Vec2(-20, -5), max: Vec2(20, 5), cellSizeM: 0.5) { slope * $0.x }
+            let g = Green(name: "", stimpFt: 11, outline: [Vec2(-19, -4), Vec2(19, -4), Vec2(19, 4), Vec2(-19, 4)], heights: grid, cups: [])
+            let path = 5.0
+            let feel = FeelDistance.playsLikeM(pathM: path, riseM: slope * path, stimpFt: 11)
+            let v = FlatRoll(stimpFt: 11).launchSpeedMps(forDistanceM: feel)
+            let r = RollSimulator().simulate(on: g, from: .zero, launchSpeedMps: v, directionRad: 0)
+            XCTAssertEqual(r.finalPosition.x, path, accuracy: 0.01, "slope \(slope)")
+        }
+        // SPEC: per inch of rise about 1.28 × stimp inches.
+        let perInch = FeelDistance.playsLikeM(pathM: 0, riseM: Units.meters(fromInches: 1), stimpFt: 10)
+        XCTAssertEqual(Units.inches(fromMeters: perInch), 12.8, accuracy: 0.1)
+    }
+
+    func testCSV() {
+        let rec = PuttRecord(time: Date(timeIntervalSince1970: 0), mode: "drill", stimpFt: 10, distanceToHoleM: 3.048,
+                             launchSpeedMps: 2, rollOutSpeedMps: 1.5, startLineRad: 0.01, holed: false, rolledM: 2.9,
+                             longM: -0.148, leftM: 0.02, leaveM: 0.15)
+        let csv = PuttRecord.csv([rec])
+        let lines = csv.split(separator: "\n")
+        XCTAssertEqual(lines.count, 2)
+        XCTAssertEqual(lines[1].split(separator: ",", omittingEmptySubsequences: false).count,
+                       PuttRecord.csvHeader.split(separator: ",").count)
+        XCTAssertTrue(lines[1].hasPrefix("1970-01-01T00:00:00Z,drill,,10.0,10.00,"))
+    }
+}

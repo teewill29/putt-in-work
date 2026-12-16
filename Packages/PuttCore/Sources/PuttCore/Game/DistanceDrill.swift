@@ -9,6 +9,13 @@ public enum DrillTargetMode: Equatable, Sendable, Codable {
     /// A new random distance each putt, uniform in the range.
     case random(minM: Double, maxM: Double)
 
+    /// Earn the next rung (SPEC.md "Ladder"): a putt inside the zone (holed, or a leave within
+    /// max(1 ft, 10 % of the distance)) moves up; a miss repeats the rung.
+    case climb(distancesM: [Double])
+
+    /// 3, 6, 9 … 30 ft, earning each rung.
+    public static let climbLadder = DrillTargetMode.climb(distancesM: stride(from: 3.0, through: 30.0, by: 3.0).map(Units.meters(fromFeet:)))
+
     /// 3, 6, 9 … 30 ft.
     public static let standardLadder = DrillTargetMode.ladder(distancesM: stride(from: 3.0, through: 30.0, by: 3.0).map(Units.meters(fromFeet:)))
 }
@@ -61,11 +68,19 @@ public struct DrillStats: Equatable, Sendable {
 /// (assuming it skids alike on both; SPEC.md "Carpet validation mode", Scope).
 public struct DistanceDrill: Sendable {
     public var mode: DrillTargetMode {
-        didSet { if mode != oldValue { rung = 0; currentTargetM = firstTarget() } }
+        didSet { if mode != oldValue { rung = 0; climbPutts = 0; currentTargetM = firstTarget() } }
     }
     public var stimpFt: Double
     public private(set) var currentTargetM: Double
     public private(set) var putts: [DrillPutt] = []
+    /// Climb mode: putts used on this climb, and the score of the last finished climb.
+    public private(set) var climbPutts = 0
+    public private(set) var lastClimbScore: Int?
+    /// Climb mode: the rung being played (0-based) and how many there are.
+    public var climbRung: (index: Int, count: Int)? {
+        if case .climb(let ds) = mode { return (rung, ds.count) }
+        return nil
+    }
     private var rung = 0
     private var rng: SplitMix64
     private let simulator = RollSimulator(sampleIntervalSec: 1.0 / 120.0, maxDurationSec: 20)
@@ -86,9 +101,28 @@ public struct DistanceDrill: Sendable {
         let putt = simulate(rollOutSpeedMps: m.rollOutSpeedMps, launchSpeedMps: m.speedMps, startLineRad: m.directionRad,
                             targetM: currentTargetM)
         putts.append(putt)
+        if case .climb(let ds) = mode {
+            climbPutts += 1
+            if Self.inClimbZone(putt) {
+                if rung + 1 >= ds.count {
+                    lastClimbScore = climbPutts
+                    climbPutts = 0
+                    rung = 0
+                } else {
+                    rung += 1
+                }
+            }
+            currentTargetM = ds[rung]
+            return putt
+        }
         advance()
         return putt
     }
+
+    /// The climb zone for a rung: max(1 ft, 10 % of the distance).
+    public static func climbZoneM(forDistanceM d: Double) -> Double { max(Units.meters(fromFeet: 1), 0.1 * d) }
+
+    public static func inClimbZone(_ p: DrillPutt) -> Bool { p.holed || p.leaveM <= climbZoneM(forDistanceM: p.targetM) }
 
     /// The roll for a putt on this green, without recording it.
     public func simulate(rollOutSpeedMps v: Double, launchSpeedMps: Double, startLineRad: Double, targetM: Double) -> DrillPutt {
@@ -107,6 +141,11 @@ public struct DistanceDrill: Sendable {
             guard !ds.isEmpty else { return }
             rung = (rung + 1) % ds.count
             currentTargetM = ds[rung]
+        case .climb(let ds):
+            // Skipping restarts the climb.
+            rung = 0
+            climbPutts = 0
+            currentTargetM = ds.first ?? currentTargetM
         case .random(let lo, let hi):
             currentTargetM = randomTarget(lo, hi)
         }
@@ -122,6 +161,7 @@ public struct DistanceDrill: Sendable {
     public mutating func clearSession() {
         putts = []
         rung = 0
+        climbPutts = 0
         currentTargetM = firstTarget()
     }
 
@@ -148,7 +188,7 @@ public struct DistanceDrill: Sendable {
     private mutating func firstTarget() -> Double {
         switch mode {
         case .fixed(let d): return d
-        case .ladder(let ds): return ds.first ?? Units.meters(fromFeet: 10)
+        case .ladder(let ds), .climb(let ds): return ds.first ?? Units.meters(fromFeet: 10)
         case .random(let lo, let hi): return randomTarget(lo, hi)
         }
     }
