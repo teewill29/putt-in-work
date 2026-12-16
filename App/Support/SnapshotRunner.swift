@@ -44,10 +44,20 @@ enum SnapshotRunner {
         /// The green as it is now with a SwiftUI TV screen over it, as a JPEG.
         func composite(_ name: String, _ view: AnyView) {
             let (scene, how) = r.snapshot(size: CGSize(width: 1920, height: 1080))
-            let renderer = ImageRenderer(content: view.frame(width: 1920, height: 1080))
-            renderer.scale = 1
-            guard let scene, let overlay = renderer.nsImage else {
-                log.append("\(name): failed (\(how), overlay \(renderer.nsImage == nil ? "missing" : "ok"))")
+            // Drawn through AppKit, not ImageRenderer: ImageRenderer's Metal path aborts on CI's
+            // virtual GPU running the x86_64 build ("Target device architecture is nil", build 45).
+            let host = NSHostingView(rootView: view.frame(width: 1920, height: 1080))
+            host.frame = NSRect(x: 0, y: 0, width: 1920, height: 1080)
+            host.layoutSubtreeIfNeeded()
+            var overlay: NSImage?
+            if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: rep)
+                let img = NSImage(size: host.bounds.size)
+                img.addRepresentation(rep)
+                overlay = img
+            }
+            guard let scene, let overlay else {
+                log.append("\(name): failed (\(how), overlay \(overlay == nil ? "missing" : "ok"))")
                 return
             }
             let out = NSImage(size: NSSize(width: 1920, height: 1080))
@@ -59,9 +69,49 @@ enum SnapshotRunner {
                let jpg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.85]) {
                 try? jpg.write(to: dir.appendingPathComponent(name + ".jpg"))
                 log.append("\(name): ok (\(how))")
+            } else {
+                log.append("\(name): could not encode")
             }
+            // Keep the log on disk as we go, so a crash still leaves it.
+            try? log.joined(separator: "\n").write(to: dir.appendingPathComponent("log.txt"), atomically: true, encoding: .utf8)
         }
 
+        // Every hole of every saved course: the player's view (grid on, 2 ft gimme ring) and from above.
+        let small = CGSize(width: 960, height: 540)
+        for (ci, entry) in PlayController.courses.enumerated() {
+            guard let data = try? Data(contentsOf: entry.url), let course = try? Course.decoded(data) else {
+                log.append("\(entry.name): could not load")
+                continue
+            }
+            for (hi, hole) in course.holes.enumerated() {
+                let g = course.green(for: hole)
+                let cup = g.cups[hole.cupIndex]
+                let tag = String(format: "c%d-%@-h%02d", ci + 1, entry.name.lowercased(), hi + 1)
+                r.zoneRadiusM = Units.meters(fromFeet: 2)
+                r.load(green: g, id: tag)
+                r.slopeGridVisible = true
+                r.place(ball: hole.start, cup: cup, aim: cup)
+                save(tag, size: small, jpeg: true)
+                if hi == 0 {
+                    r.slopeGridVisible = false
+                    save(tag + "-nogrid", size: small, jpeg: true)
+                    r.slopeGridVisible = true
+                }
+                r.lookTopDown()
+                save(tag + "-top", size: small, jpeg: true)
+                var line = String(format: "%@ hole %d: %.1f ft, rise %.1f in, par %d", entry.name, hi + 1,
+                                  Units.feet(fromMeters: (cup - hole.start).length),
+                                  Units.inches(fromMeters: g.rise(from: hole.start, to: cup)), hole.par)
+                // The read trainer's answer for this putt (stimp 10, 1 ft past), as a sanity check.
+                if hi < 3, let read = ReadSolver.solve(green: g, ball: hole.start, cup: cup) {
+                    line += String(format: " · read: plays like %.1f ft, aim %.1f in %@", Units.feet(fromMeters: read.feelM),
+                                   Units.inches(fromMeters: abs(read.aimOffsetM)), read.aimOffsetM >= 0 ? "left" : "right")
+                }
+                log.append(line)
+            }
+        }
+        // The TV screens last: the green shots are already saved if drawing SwiftUI fails here.
+        try? log.joined(separator: "\n").write(to: dir.appendingPathComponent("log.txt"), atomically: true, encoding: .utf8)
         // Course select (TV screen with its SwiftUI layer composited over the aerial), hole 1 of each course.
         for (ci, entry) in PlayController.courses.enumerated() {
             guard let data = try? Data(contentsOf: entry.url), let course = try? Course.decoded(data),
@@ -145,40 +195,6 @@ enum SnapshotRunner {
                               sum.strokesGained, sum.threePutts))
         }
 
-        // Every hole of every saved course: the player's view (grid on, 2 ft gimme ring) and from above.
-        let small = CGSize(width: 960, height: 540)
-        for (ci, entry) in PlayController.courses.enumerated() {
-            guard let data = try? Data(contentsOf: entry.url), let course = try? Course.decoded(data) else {
-                log.append("\(entry.name): could not load")
-                continue
-            }
-            for (hi, hole) in course.holes.enumerated() {
-                let g = course.green(for: hole)
-                let cup = g.cups[hole.cupIndex]
-                let tag = String(format: "c%d-%@-h%02d", ci + 1, entry.name.lowercased(), hi + 1)
-                r.zoneRadiusM = Units.meters(fromFeet: 2)
-                r.load(green: g, id: tag)
-                r.slopeGridVisible = true
-                r.place(ball: hole.start, cup: cup, aim: cup)
-                save(tag, size: small, jpeg: true)
-                if hi == 0 {
-                    r.slopeGridVisible = false
-                    save(tag + "-nogrid", size: small, jpeg: true)
-                    r.slopeGridVisible = true
-                }
-                r.lookTopDown()
-                save(tag + "-top", size: small, jpeg: true)
-                var line = String(format: "%@ hole %d: %.1f ft, rise %.1f in, par %d", entry.name, hi + 1,
-                                  Units.feet(fromMeters: (cup - hole.start).length),
-                                  Units.inches(fromMeters: g.rise(from: hole.start, to: cup)), hole.par)
-                // The read trainer's answer for this putt (stimp 10, 1 ft past), as a sanity check.
-                if hi < 3, let read = ReadSolver.solve(green: g, ball: hole.start, cup: cup) {
-                    line += String(format: " · read: plays like %.1f ft, aim %.1f in %@", Units.feet(fromMeters: read.feelM),
-                                   Units.inches(fromMeters: abs(read.aimOffsetM)), read.aimOffsetM >= 0 ? "left" : "right")
-                }
-                log.append(line)
-            }
-        }
         try? log.joined(separator: "\n").write(to: dir.appendingPathComponent("log.txt"), atomically: true, encoding: .utf8)
         print(log.joined(separator: "\n"))
         return true
