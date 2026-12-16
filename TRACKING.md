@@ -127,6 +127,7 @@ Expected point counts: at 30fps a 6.5 ft/s putt crosses 22 in in about 0.28 s, s
 ## 8. Putter tracking (Phase 3)
 
 - **Build 48 starts without stickers (owner, Dec 16 2026: none on hand):** track the putter's own white alignment line. Its centroid is the putter position (tempo, path); its long axis is perpendicular to the face, so it gives a rough measured face angle. Blur stretches it along the stroke, so the measured face is shown only when the line is sharp enough; the estimated face (below) needs only start line and path. Two tape squares (below) are the upgrade when he has tape; the code takes either.
+- **Framing for the backswing:** at 57 in the view is about 3.7 ft along the mat, so with the ball on the 2 ft mark it can't hold both ~12 in of backswing and the 5 ft mark. Camera over about the 2.8 ft mark, calibrated on the 3 and 4 ft crossings only (Mat setup's two-mark layout: mark 1 → mark 3 left blank). The ball fit still gets the ball from address to 15 cm past the 4 ft mark (~2.4 ft of roll), more than §7 needs.
 - Two bright fluorescent dot stickers on top of the putter head, at the heel and toe ends of the top line. Dots survive motion blur better than ArUco markers.
 - At address, record the dot line's angle as "square" (the golfer can't stick them on perfectly square).
 - Per frame: find both dots, midpoint = putter position, dot line angle minus the square offset = face angle.
