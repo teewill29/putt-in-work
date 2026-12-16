@@ -633,7 +633,6 @@ final class PlayController: ObservableObject {
         let roll = RollSimulator().simulate(on: p.green, from: p.ball, launchSpeedMps: p.read.launchSpeedMps,
                                             directionRad: p.read.directionRad, cup: p.cup)
         rolling = true
-        SoundBoard.shared.strike(speedMps: m.speedMps)
         SoundBoard.shared.roll(roll)
         rend.play(roll) { [weak self] in self?.rolling = false }
     }
@@ -655,6 +654,7 @@ final class PlayController: ObservableObject {
         readAnswer = a
         store.addRead(a, label: p.label)
         rolling = true
+        SoundBoard.shared.strike(speedMps: m.speedMps)
         SoundBoard.shared.roll(roll)
         rend.play(roll) { [weak self] in self?.rolling = false }
     }
