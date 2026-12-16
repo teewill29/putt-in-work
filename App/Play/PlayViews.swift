@@ -116,13 +116,15 @@ struct TVHUD: View {
             headline = "Misread"; color = .orange
         }
         func signed(_ m: Double, _ pos: String, _ neg: String) -> String {
-            abs(Units.inches(fromMeters: m)) < 0.5 ? "spot on" : PlayController.lengthText(m) + " " + (m > 0 ? pos : neg)
+            if abs(Units.inches(fromMeters: m)) < 0.5 { return "spot on" }
+            let word: String = m > 0 ? pos : neg
+            return PlayController.lengthText(m) + " " + word
         }
         return VStack(spacing: 12 * k) {
             Text(headline)
                 .font(.system(size: 76 * k, weight: .heavy, design: .rounded))
                 .foregroundColor(color)
-            Text("Right read: plays like " + PlayController.distanceText(a.rightFeelM) + " · " + PlayController.aimText(a.rightAimM))
+            Text(rightReadText(a))
                 .font(.system(size: 40 * k, weight: .bold))
             HStack(spacing: 44 * k) {
                 stat("Your feel", PlayController.distanceText(a.feelM), k)
@@ -135,6 +137,12 @@ struct TVHUD: View {
             }
         }
         .modifier(SimPanel(k: k, accent: color))
+    }
+
+    private func rightReadText(_ a: ReadQuiz.Answer) -> String {
+        let feel: String = PlayController.distanceText(a.rightFeelM)
+        let aim: String = PlayController.aimText(a.rightAimM)
+        return "Right read: plays like " + feel + " · " + aim
     }
 
     private func scorecard(_ r: Round, _ k: CGFloat) -> some View {

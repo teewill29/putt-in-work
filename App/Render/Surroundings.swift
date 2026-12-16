@@ -10,7 +10,10 @@ enum Surroundings {
     static func build(green g: Green, baseHeight: Double, groundHeight: (Vec2) -> Double) -> SCNNode {
         let root = SCNNode()
         var rng = SplitMix64(seed: (g.seed ?? 7) &+ 0x5EED)
-        func uniform(_ a: Double, _ b: Double) -> Double { a + (b - a) * Double(rng.next() % 1_000_000) / 1_000_000 }
+        func uniform(_ a: Double, _ b: Double) -> Double {
+            let u: Double = Double(rng.next() % 1_000_000) / 1_000_000
+            return a + (b - a) * u
+        }
 
         let lo = g.heights.origin, hi = g.heights.maxCorner
         let center = (lo + hi) * 0.5
@@ -44,13 +47,15 @@ enum Surroundings {
         let bark = lambert(NSColor(calibratedRed: 0.30, green: 0.22, blue: 0.15, alpha: 1))
         let n = 44
         for i in 0..<n {
-            let a = (Double(i) + uniform(-0.35, 0.35)) / Double(n) * 2 * .pi
-            let d = half + uniform(7, 24)
-            let p = center + Vec2(cos(a), sin(a)) * d
+            let jitter: Double = uniform(-0.35, 0.35)
+            let a: Double = (Double(i) + jitter) / Double(n) * 2 * Double.pi
+            let d: Double = half + uniform(7, 24)
+            let p: Vec2 = center + Vec2(cos(a), sin(a)) * d
             let height = uniform(7, 14)
             let tree = SCNNode()
             tree.position = SCNVector3(CGFloat(-p.y), CGFloat(baseHeight - 0.1), CGFloat(-p.x))
-            let trunkH = height * (rng.next() % 4 == 0 ? 0.25 : 0.38)
+            let trunkFrac: Double = rng.next() % 4 == 0 ? 0.25 : 0.38
+            let trunkH: Double = height * trunkFrac
             let trunk = SCNCylinder(radius: CGFloat(0.022 * height), height: CGFloat(trunkH + 0.5))
             trunk.radialSegmentCount = 6
             trunk.materials = [bark]
@@ -65,7 +70,8 @@ enum Surroundings {
                     cone.radialSegmentCount = 9
                     cone.materials = [pine]
                     let c = SCNNode(geometry: cone)
-                    c.position = SCNVector3(0, CGFloat(trunkH + (height - trunkH) * frac + coneH / 2), 0)
+                    let cy: Double = trunkH + (height - trunkH) * frac + coneH / 2
+                    c.position = SCNVector3(0, CGFloat(cy), 0)
                     tree.addChildNode(c)
                 }
             } else {
@@ -76,8 +82,10 @@ enum Surroundings {
                     s.segmentCount = 10
                     s.materials = [leaves[Int(rng.next() % UInt64(leaves.count))]]
                     let b = SCNNode(geometry: s)
-                    b.position = SCNVector3(CGFloat(uniform(-0.5, 0.5) * crownR), CGFloat(height - crownR * uniform(0.9, 1.3)),
-                                            CGFloat(uniform(-0.5, 0.5) * crownR))
+                    let bx: Double = uniform(-0.5, 0.5) * crownR
+                    let by: Double = height - crownR * uniform(0.9, 1.3)
+                    let bz: Double = uniform(-0.5, 0.5) * crownR
+                    b.position = SCNVector3(CGFloat(bx), CGFloat(by), CGFloat(bz))
                     b.scale = SCNVector3(1, CGFloat(uniform(0.8, 1)), 1)
                     tree.addChildNode(b)
                 }
@@ -109,12 +117,16 @@ enum Surroundings {
         for k in 1...rings {
             let f = Double(k) / Double(rings)
             // Sand lightens toward the middle; the last ring is the dark lip.
-            let shade = k == rings ? 0.55 : 1 - 0.12 * f * f
+            let shade: Double = k == rings ? 0.55 : 1 - 0.12 * f * f
             for i in 0..<segs {
                 let a = Double(i) / Double(segs) * 2 * .pi
-                let wobble = 1 + 0.16 * sin(2 * a + p2) + 0.09 * sin(3 * a + p3) + 0.04 * sin(5 * a + p5)
-                let rr = r * f * wobble
-                addVertex(c + tn * (cos(a) * rr * stretch) + nn * (sin(a) * rr), shade)
+                let w2: Double = 0.16 * sin(2 * a + p2)
+                let w3: Double = 0.09 * sin(3 * a + p3)
+                let w5: Double = 0.04 * sin(5 * a + p5)
+                let rr: Double = r * f * (1 + w2 + w3 + w5)
+                let along: Vec2 = tn * (cos(a) * rr * stretch)
+                let across: Vec2 = nn * (sin(a) * rr)
+                addVertex(c + along + across, shade)
             }
         }
         var idx: [Int32] = []

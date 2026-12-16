@@ -11,7 +11,6 @@ enum SnapshotRunner {
         let dir = URL(fileURLWithPath: args[i + 1], isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var log: [String] = []
-        let size = CGSize(width: 1920, height: 1080)
         let r = SceneKitGreen()
         r.animatesCamera = false
 

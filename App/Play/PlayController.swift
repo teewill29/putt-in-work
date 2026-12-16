@@ -567,7 +567,11 @@ final class PlayController: ObservableObject {
         if modeChoice == .read { return readPutt.map { Self.distanceText($0.read.distanceM) } ?? "—" }
         if modeChoice.isRound, let r = round {
             // After the last putt the ball is in the cup: show the score, not "0 in".
-            if r.isFinished { let tp = r.toPar; return tp == 0 ? "E" : (tp > 0 ? "+\(tp)" : "\(tp)") }
+            if r.isFinished {
+                let tp: Int = r.toPar
+                if tp == 0 { return "E" }
+                return tp > 0 ? "+\(tp)" : "\(tp)"
+            }
             if r.holeDone { return "Done" }
             return Self.distanceText(r.distanceToCupM)
         }
@@ -619,16 +623,21 @@ final class PlayController: ObservableObject {
         if modeChoice == .read {
             guard let p = readPutt else { return [] }
             let riseIn = Units.inches(fromMeters: abs(p.read.riseM))
-            var l = [(riseIn < 0.5 ? "Level" : String(format: "%.0f in %@", riseIn, p.read.riseM > 0 ? "uphill" : "downhill"))
-                     + String(format: " · stimp %g", p.green.stimpFt)]
+            let dirWord: String = p.read.riseM > 0 ? "uphill" : "downhill"
+            let riseText: String = riseIn < 0.5 ? "Level" : String(format: "%.0f in %@", riseIn, dirWord)
+            var l: [String] = [riseText + String(format: " · stimp %g", p.green.stimpFt)]
             let aim = ReadQuiz.aimOffsetM(ball: p.ball, cup: p.cup, aimPoint: readAim)
-            l.append("Your read: plays like " + Self.distanceText(readFeelM) + " · " + Self.aimText(aim))
+            let yours: String = "Your read: plays like " + Self.distanceText(readFeelM)
+            l.append(yours + " · " + Self.aimText(aim))
             if readAnswer == nil { l.append("↑↓ feel · ←→ or click aim · Return to check, or putt it") }
             return l
         }
         if modeChoice.isRound {
             guard let r = round else { return [] }
-            if r.isFinished { return ["\(r.course.name) · \(r.scorecard.reduce(0) { $0 + $1.strokes }) putts"] }
+            if r.isFinished {
+                let total: Int = r.scorecard.reduce(0) { $0 + $1.strokes }
+                return ["\(r.course.name) · \(total) putts"]
+            }
             if r.holeDone { return [] }
             var l: [String] = []
             let rise = r.riseToCupM
@@ -659,7 +668,8 @@ final class PlayController: ObservableObject {
             var l = ["\(quiz.answers.count) read\(quiz.answers.count == 1 ? "" : "s")"]
             if let f = quiz.meanAbsFeelErrorM { l.append("Feel off by " + Self.lengthText(f) + " avg") }
             if let b = quiz.meanFeelErrorM, quiz.answers.count >= 3, abs(b) >= Units.meters(fromFeet: 0.5) {
-                l.append("You read putts " + Self.lengthText(b) + (b > 0 ? " long" : " short"))
+                let way: String = b > 0 ? " long" : " short"
+                l.append("You read putts " + Self.lengthText(b) + way)
             }
             if let a = quiz.meanAbsAimErrorM { l.append("Aim off by " + Self.lengthText(a) + " avg") }
             if let s = quiz.meanAbsStrokeErrorM { l.append("Stroke off by " + Self.lengthText(s) + " avg") }
@@ -697,9 +707,14 @@ final class PlayController: ObservableObject {
         let inches = Units.inches(fromMeters: abs(offsetM))
         if inches < 0.5 { return "aim at the hole" }
         let cups = abs(offsetM) / (2 * Cup.radiusM)
-        let c = (cups * 2).rounded() / 2
-        return "aim " + lengthText(offsetM) + (offsetM > 0 ? " left" : " right")
-            + (c >= 0.5 ? String(format: " (%g cup%@)", c, c > 1 ? "s" : "") : "")
+        let c: Double = (cups * 2).rounded() / 2
+        let side: String = offsetM > 0 ? " left" : " right"
+        var text: String = "aim " + lengthText(offsetM) + side
+        if c >= 0.5 {
+            let plural: String = c > 1 ? "s" : ""
+            text += String(format: " (%g cup%@)", c, plural)
+        }
+        return text
     }
 
     /// "7 in", "2 ft 3 in", rounded to the inch.
