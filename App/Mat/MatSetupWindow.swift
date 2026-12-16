@@ -110,7 +110,10 @@ final class MatSetupSession: ObservableObject {
     func click(at p: CGPoint) {
         guard phase == .clicking, let label = nextLabel else { return }
         let guess = Vec2(Double(p.x), Double(p.y))
-        if let i = crosses.firstIndex(where: { ($0 - guess).length < 80 }) {
+        // Printed marks on the two lines are only about 2 in apart (60–90 px), so "same mark" must be
+        // much tighter there than for tape crosses spaced a foot or more apart.
+        let samePx = style == .printedMat ? 20.0 : 80.0
+        if let i = crosses.firstIndex(where: { ($0 - guess).length < samePx }) {
             message = "That's the \(labels[i]) again. Click the \(label)."
             return
         }
@@ -128,6 +131,10 @@ final class MatSetupSession: ObservableObject {
         case .failure(let e):
             message = "\(e.description) Click the middle of the \(label)."
         case .success(let m):
+            if let i = crosses.firstIndex(where: { ($0 - m.center).length < 6 }) {
+                message = "That found the \(labels[i]) again. Click right on the \(label)."
+                return
+            }
             crosses.append(m.center)
             let shaky = m.spreadPx > 0.6 ? String(format: " (picture moved %.1f px between frames: is the tripod steady?)", m.spreadPx) : ""
             if let next = nextLabel {
