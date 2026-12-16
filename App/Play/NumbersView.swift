@@ -32,10 +32,10 @@ struct NumbersView: View {
                 HStack(alignment: .top, spacing: 22 * k) {
                     VStack(alignment: .leading, spacing: 20 * k) {
                         HStack {
-                            Text(m.title.uppercased()).font(.system(size: 30 * k, weight: .heavy))
+                            Text(m.title.uppercased()).font(TVFont.make(30 * k, .heavy))
                             Spacer()
                             Text("\(m.history.count) putt" + (m.history.count == 1 ? "" : "s") + " · average ± spread")
-                                .font(.system(size: 20 * k, weight: .semibold)).opacity(0.7)
+                                .font(TVFont.make(20 * k, .semibold)).opacity(0.7)
                         }
                         tiles(k)
                         HStack(spacing: 18 * k) {
@@ -81,11 +81,11 @@ struct NumbersView: View {
     private func tile(_ label: String, _ value: String?, _ unit: String, _ s: MeanSpread?, _ fmt: String,
                       _ k: CGFloat) -> some View {
         VStack(spacing: 6 * k) {
-            Text(label).font(.system(size: 17 * k, weight: .heavy)).opacity(0.75)
+            Text(label).font(TVFont.make(17 * k, .heavy)).opacity(0.75)
             HStack(alignment: .firstTextBaseline, spacing: 6 * k) {
-                Text(value ?? "---").font(.system(size: 44 * k, weight: .heavy, design: .rounded)).monospacedDigit()
+                Text(value ?? "---").font(TVFont.make(44 * k, .heavy)).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.5)
-                if !unit.isEmpty { Text(unit).font(.system(size: 18 * k, weight: .bold)).opacity(0.7) }
+                if !unit.isEmpty { Text(unit).font(TVFont.make(18 * k, .bold)).opacity(0.7) }
             }
             Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1.5 * k)
             HStack {
@@ -93,7 +93,7 @@ struct NumbersView: View {
                 Spacer()
                 Text(s.map { String(format: "± " + fmt, $0.spread) } ?? " ")
             }
-            .font(.system(size: 16 * k, weight: .bold))
+            .font(TVFont.make(16 * k, .bold))
             .monospacedDigit()
             .opacity(0.8)
         }
@@ -106,7 +106,7 @@ struct NumbersView: View {
 
     private func panel<Content: View>(_ title: String, _ k: CGFloat, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 10 * k) {
-            Text(title).font(.system(size: 17 * k, weight: .heavy)).opacity(0.75)
+            Text(title).font(TVFont.make(17 * k, .heavy)).opacity(0.75)
             content().frame(maxWidth: .infinity).frame(height: 440 * k)
         }
         .padding(16 * k)
@@ -137,7 +137,7 @@ struct NumbersView: View {
                     HStack {
                         Text("LEFT"); Spacer(); Text("RIGHT")
                     }
-                    .font(.system(size: 14 * k, weight: .bold)).opacity(0.6)
+                    .font(TVFont.make(14 * k, .bold)).opacity(0.6)
                     Spacer()
                 }
             }
@@ -154,9 +154,9 @@ struct NumbersView: View {
                 Rectangle().fill(Self.lime.opacity(0.12)).frame(width: w, height: 6 * scale).position(x: w / 2, y: mid)
                 Path { p in p.move(to: CGPoint(x: 0, y: mid)); p.addLine(to: CGPoint(x: w, y: mid)) }
                     .stroke(Color.white.opacity(0.6), lineWidth: 2 * k)
-                Text("LONG").font(.system(size: 14 * k, weight: .bold)).opacity(0.6).position(x: 30 * k, y: 12 * k)
-                Text("SHORT").font(.system(size: 14 * k, weight: .bold)).opacity(0.6).position(x: 34 * k, y: h - 12 * k)
-                Text("HOLE").font(.system(size: 14 * k, weight: .bold)).opacity(0.8).position(x: w - 30 * k, y: mid - 14 * k)
+                Text("LONG").font(TVFont.make(14 * k, .bold)).opacity(0.6).position(x: 30 * k, y: 12 * k)
+                Text("SHORT").font(TVFont.make(14 * k, .bold)).opacity(0.6).position(x: 34 * k, y: h - 12 * k)
+                Text("HOLE").font(TVFont.make(14 * k, .bold)).opacity(0.8).position(x: w - 30 * k, y: mid - 14 * k)
                 ForEach(m.history.indices, id: \.self) { i in
                     let ft: Double = max(-6, min(6, Units.feet(fromMeters: m.history[i].longM)))
                     let n: Int = max(1, m.history.count)
@@ -192,7 +192,7 @@ struct NumbersView: View {
                         .frame(width: (isLast ? 18 : 12) * k, height: (isLast ? 18 : 12) * k)
                         .position(x: c.x + CGFloat(x) * scale, y: c.y - CGFloat(y) * scale)
                 }
-                Text("3 ft").font(.system(size: 13 * k, weight: .bold)).opacity(0.6)
+                Text("3 ft").font(TVFont.make(13 * k, .bold)).opacity(0.6)
                     .position(x: c.x + 3 * scale + 18 * k, y: c.y)
             }
         }
@@ -214,8 +214,8 @@ struct NumbersView: View {
 
     private func button(_ title: String, _ symbol: String, primary: Bool, _ k: CGFloat) -> some View {
         HStack(spacing: 10 * k) {
-            Image(systemName: symbol).font(.system(size: 22 * k, weight: .bold))
-            Text(title).font(.system(size: 24 * k, weight: .bold))
+            Image(systemName: symbol).font(TVFont.make(22 * k, .bold))
+            Text(title).font(TVFont.make(24 * k, .bold))
             Spacer(minLength: 0)
         }
         .foregroundColor(primary ? .black : .white)

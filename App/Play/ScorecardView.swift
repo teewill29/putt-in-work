@@ -47,7 +47,7 @@ struct ScorecardView: View {
                 VStack(spacing: 18 * k) {
                     if !s.headline.isEmpty {
                         Text(s.headline)
-                            .font(.system(size: 64 * k, weight: .heavy, design: .rounded))
+                            .font(TVFont.make(64 * k, .heavy))
                             .foregroundColor(s.headlineColor)
                             .shadow(color: .black.opacity(0.6), radius: 8 * k)
                     }
@@ -72,10 +72,10 @@ struct ScorecardView: View {
         HStack(alignment: .center, spacing: 18 * k) {
             VStack(alignment: .leading, spacing: 4 * k) {
                 Text(s.courseName.uppercased())
-                    .font(.system(size: 36 * k, weight: .bold))
+                    .font(TVFont.make(36 * k, .bold))
                     .lineLimit(1)
                 Text(subtitle)
-                    .font(.system(size: 20 * k, weight: .semibold))
+                    .font(TVFont.make(20 * k, .semibold))
                     .opacity(0.7)
             }
             .frame(width: 520 * k, alignment: .leading)
@@ -94,7 +94,7 @@ struct ScorecardView: View {
                     pill("Next hole", "return", k).tvTap(actions?.next)
                 }
                 Image(systemName: "xmark")
-                    .font(.system(size: 30 * k, weight: .semibold))
+                    .font(TVFont.make(30 * k, .semibold))
                     .frame(width: 60 * k, height: 60 * k)
                     .tvTap(actions?.close)
             }
@@ -121,7 +121,7 @@ struct ScorecardView: View {
 
     private func tab(_ title: String, _ symbol: String, selected: Bool, _ k: CGFloat) -> some View {
         Label(title, systemImage: symbol)
-            .font(.system(size: 24 * k, weight: .bold))
+            .font(TVFont.make(24 * k, .bold))
             .foregroundColor(selected ? .black : .white.opacity(0.8))
             .padding(.horizontal, 26 * k)
             .padding(.vertical, 12 * k)
@@ -130,8 +130,8 @@ struct ScorecardView: View {
 
     private func pill(_ title: String, _ symbol: String, _ k: CGFloat) -> some View {
         HStack(spacing: 10 * k) {
-            Text(title).font(.system(size: 24 * k, weight: .bold))
-            Image(systemName: symbol).font(.system(size: 20 * k, weight: .bold))
+            Text(title).font(TVFont.make(24 * k, .bold))
+            Image(systemName: symbol).font(TVFont.make(20 * k, .bold))
         }
         .foregroundColor(.white)
         .padding(.horizontal, 26 * k)
@@ -177,12 +177,12 @@ struct ScorecardView: View {
                                  @ViewBuilder cell: @escaping (Column) -> Cell) -> some View {
         HStack(spacing: 0) {
             Text(title)
-                .font(.system(size: 24 * k, weight: .bold))
+                .font(TVFont.make(24 * k, .bold))
                 .frame(width: labelW, alignment: .leading)
                 .padding(.leading, 30 * k)
             ForEach(columns, id: \.self) { c in
                 cell(c)
-                    .font(.system(size: (isTotal(c) ? 28 : 27) * k, weight: isTotal(c) || dark ? .bold : .medium))
+                    .font(TVFont.make((isTotal(c) ? 28 : 27) * k, isTotal(c) || dark ? .bold : .medium))
                     .monospacedDigit()
                     .frame(maxWidth: .infinity)
                     .frame(height: (tall ? 84 : 62) * k)
@@ -244,7 +244,7 @@ struct ScorecardView: View {
                 Text("")
             }
         } else if let t = total(c), let n = t.strokes {
-            Text("\(n)").font(.system(size: 32 * k, weight: .heavy))
+            Text("\(n)").font(TVFont.make(32 * k, .heavy))
         } else {
             Text("")
         }
@@ -261,12 +261,12 @@ struct ScorecardView: View {
                 Text("Gimme")
             }
             HStack(spacing: 8 * k) {
-                Text("PU").font(.system(size: 14 * k, weight: .heavy)).foregroundColor(Self.red)
+                Text("PU").font(TVFont.make(14 * k, .heavy)).foregroundColor(Self.red)
                 Text("Picked up")
             }
             Spacer()
         }
-        .font(.system(size: 19 * k, weight: .medium))
+        .font(TVFont.make(19 * k, .medium))
         .foregroundColor(Self.ink.opacity(0.65))
         .padding(.horizontal, 30 * k)
         .padding(.bottom, 18 * k)
@@ -289,12 +289,12 @@ struct ScorecardView: View {
             ("GIMMES", s.gimmeFt > 0 ? String(format: "inside %g ft", s.gimmeFt) : "off"),
             ("PICK UP", "after \(s.maxStrokes)"), ("PAR", "2, or 3 from 50 ft"), ("DATE", f.string(from: s.date))]
         return VStack(alignment: .leading, spacing: 8 * k) {
-            Text("ROUND SETTINGS").font(.system(size: 20 * k, weight: .bold)).foregroundColor(.white)
+            Text("ROUND SETTINGS").font(TVFont.make(20 * k, .bold)).foregroundColor(.white)
             HStack(spacing: 0) {
                 ForEach(items.indices, id: \.self) { i in
                     HStack(spacing: 8 * k) {
-                        Text(items[i].0 + ":").font(.system(size: 18 * k, weight: .bold)).opacity(0.6)
-                        Text(items[i].1).font(.system(size: 18 * k, weight: .semibold))
+                        Text(items[i].0 + ":").font(TVFont.make(18 * k, .bold)).opacity(0.6)
+                        Text(items[i].1).font(TVFont.make(18 * k, .semibold))
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -336,7 +336,7 @@ struct ScoreMark: View {
             }
             if !blank {
                 Text("\(strokes)")
-                    .font(.system(size: 30 * k, weight: .bold))
+                    .font(TVFont.make(30 * k, .bold))
                     .foregroundColor(mark == .par ? ScorecardView.ink : .white)
             }
         }
@@ -346,7 +346,7 @@ struct ScoreMark: View {
         }
         .overlay(alignment: .topTrailing) {
             if pickedUp {
-                Text("PU").font(.system(size: 13 * k, weight: .heavy)).foregroundColor(ScorecardView.red)
+                Text("PU").font(TVFont.make(13 * k, .heavy)).foregroundColor(ScorecardView.red)
             }
         }
     }
@@ -371,14 +371,14 @@ struct StatisticsView: View {
                     tile("\(scoreCount { $0 == .birdie || $0 == .eagleOrBetter })", "Birdies", "\(scoreCount { $0 == .par }) pars")
                 }
                 Text("MAKES AND STROKES GAINED BY DISTANCE")
-                    .font(.system(size: 20 * k, weight: .bold))
+                    .font(TVFont.make(20 * k, .bold))
                     .foregroundColor(ScorecardView.ink.opacity(0.6))
                 HStack(spacing: 18 * k) {
                     ForEach(s.bands, id: \.label) { b in band(b) }
                 }
             } else {
                 Text("Finish a hole to see statistics.")
-                    .font(.system(size: 30 * k, weight: .semibold))
+                    .font(TVFont.make(30 * k, .semibold))
                     .foregroundColor(ScorecardView.ink.opacity(0.6))
             }
             Spacer(minLength: 0)
@@ -396,9 +396,9 @@ struct StatisticsView: View {
 
     private func tile(_ value: String, _ title: String, _ sub: String, color: Color = ScorecardView.ink) -> some View {
         VStack(alignment: .leading, spacing: 4 * k) {
-            Text(value).font(.system(size: 52 * k, weight: .heavy, design: .rounded)).foregroundColor(color)
-            Text(title.uppercased()).font(.system(size: 19 * k, weight: .bold))
-            Text(sub).font(.system(size: 17 * k, weight: .medium)).opacity(0.6)
+            Text(value).font(TVFont.make(52 * k, .heavy)).foregroundColor(color)
+            Text(title.uppercased()).font(TVFont.make(19 * k, .bold))
+            Text(sub).font(TVFont.make(17 * k, .medium)).opacity(0.6)
         }
         .padding(18 * k)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -409,11 +409,11 @@ struct StatisticsView: View {
         let sgColor: Color = b.strokesGained >= 0 ? Color(red: 0.1, green: 0.55, blue: 0.25) : ScorecardView.red
         let rate: String = b.makeRate.map { String(format: "%.0f%%", $0 * 100) } ?? "–"
         return VStack(alignment: .leading, spacing: 4 * k) {
-            Text(b.label).font(.system(size: 22 * k, weight: .bold))
+            Text(b.label).font(TVFont.make(22 * k, .bold))
             Text(b.attempts > 0 ? "\(b.makes)/\(b.attempts) made · \(rate)" : "no putts")
-                .font(.system(size: 19 * k, weight: .medium)).opacity(0.75)
+                .font(TVFont.make(19 * k, .medium)).opacity(0.75)
             Text(b.attempts > 0 ? String(format: "SG %+.2f", b.strokesGained) : " ")
-                .font(.system(size: 26 * k, weight: .heavy)).foregroundColor(sgColor)
+                .font(TVFont.make(26 * k, .heavy)).foregroundColor(sgColor)
         }
         .padding(16 * k)
         .frame(maxWidth: .infinity, alignment: .leading)

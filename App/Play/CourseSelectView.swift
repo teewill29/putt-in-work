@@ -128,14 +128,14 @@ struct CourseSelectView: View {
                 chip(model.loading ? "LOADING" : "\(model.holeCount) HOLES", fill: Color.white.opacity(0.14), text: .white, k)
             }
             Text(model.name)
-                .font(.system(size: 86 * k, weight: .semibold))
+                .font(TVFont.make(86 * k, .semibold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
             HStack(spacing: 22 * k) {
                 Label(model.parTotal.map { "Par \($0)" } ?? "Par —", systemImage: "flag")
                 Label(String(format: "Stimp %g", model.stimpFt), systemImage: "speedometer")
             }
-            .font(.system(size: 26 * k, weight: .medium))
+            .font(TVFont.make(26 * k, .medium))
             .opacity(0.85)
         }
     }
@@ -143,12 +143,12 @@ struct CourseSelectView: View {
     private func conditions(_ k: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 16 * k) {
             Label("Green conditions", systemImage: "leaf.fill")
-                .font(.system(size: 28 * k, weight: .semibold))
+                .font(TVFont.make(28 * k, .semibold))
             chip(model.gimmeFt > 0 ? String(format: "Gimme inside %g ft", model.gimmeFt) : "No gimmes",
                  fill: Self.lime.opacity(0.18), text: Self.lime, k)
             HStack(alignment: .firstTextBaseline, spacing: 10 * k) {
-                Text(String(format: "%g", model.stimpFt)).font(.system(size: 72 * k, weight: .semibold))
-                Text("on the stimpmeter").font(.system(size: 26 * k, weight: .medium)).opacity(0.8)
+                Text(String(format: "%g", model.stimpFt)).font(TVFont.make(72 * k, .semibold))
+                Text("on the stimpmeter").font(TVFont.make(26 * k, .medium)).opacity(0.8)
             }
             HStack(spacing: 14 * k) {
                 miniCard(model.longestM.map(PlayController.distanceText) ?? "—", "Longest first putt", k)
@@ -162,9 +162,9 @@ struct CourseSelectView: View {
     private func tipCard(_ k: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 12 * k) {
             Label("Read tip", systemImage: "sparkles")
-                .font(.system(size: 28 * k, weight: .semibold))
+                .font(TVFont.make(28 * k, .semibold))
             Text(model.tip)
-                .font(.system(size: 26 * k, weight: .regular))
+                .font(TVFont.make(26 * k, .regular))
                 .fixedSize(horizontal: false, vertical: true)
                 .opacity(0.92)
         }
@@ -213,8 +213,8 @@ struct CourseSelectView: View {
     private func callout(_ k: CGFloat) -> some View {
         HStack(spacing: 16 * k) {
             VStack(spacing: 0) {
-                Text("Par").font(.system(size: 18 * k, weight: .medium))
-                Text(model.par.map { "\($0)" } ?? "—").font(.system(size: 40 * k, weight: .bold))
+                Text("Par").font(TVFont.make(18 * k, .medium))
+                Text(model.par.map { "\($0)" } ?? "—").font(TVFont.make(40 * k, .bold))
             }
             .foregroundColor(.black)
             .frame(width: 70 * k, height: 78 * k)
@@ -238,9 +238,9 @@ struct CourseSelectView: View {
 
     private func row(_ label: String, _ value: String, _ k: CGFloat) -> some View {
         HStack(spacing: 18 * k) {
-            Text(label).font(.system(size: 20 * k, weight: .medium)).opacity(0.75)
+            Text(label).font(TVFont.make(20 * k, .medium)).opacity(0.75)
             Spacer(minLength: 0)
-            Text(value).font(.system(size: 22 * k, weight: .semibold)).monospacedDigit()
+            Text(value).font(TVFont.make(22 * k, .semibold)).monospacedDigit()
         }
         .frame(width: 300 * k)
     }
@@ -253,8 +253,8 @@ struct CourseSelectView: View {
             HStack(spacing: 26 * k) {
                 capsuleStat(model.par.map { "\($0)" } ?? "—", "Par", k)
                 VStack(spacing: 0) {
-                    Text("\(model.hole)").font(.system(size: 46 * k, weight: .semibold)).monospacedDigit()
-                    Text("Hole").font(.system(size: 18 * k, weight: .medium)).opacity(0.7)
+                    Text("\(model.hole)").font(TVFont.make(46 * k, .semibold)).monospacedDigit()
+                    Text("Hole").font(TVFont.make(18 * k, .medium)).opacity(0.7)
                 }
                 .frame(width: 104 * k, height: 104 * k)
                 .background(Circle().fill(Color.black.opacity(0.55)))
@@ -271,15 +271,15 @@ struct CourseSelectView: View {
 
     private func capsuleStat(_ value: String, _ label: String, _ k: CGFloat) -> some View {
         VStack(spacing: 2 * k) {
-            Text(value).font(.system(size: 30 * k, weight: .semibold)).monospacedDigit()
-            Text(label).font(.system(size: 18 * k, weight: .medium)).opacity(0.7)
+            Text(value).font(TVFont.make(30 * k, .semibold)).monospacedDigit()
+            Text(label).font(TVFont.make(18 * k, .medium)).opacity(0.7)
         }
         .frame(minWidth: 80 * k)
     }
 
     private func roundButton(_ symbol: String, _ k: CGFloat) -> some View {
         Image(systemName: symbol)
-            .font(.system(size: 24 * k, weight: .semibold))
+            .font(TVFont.make(24 * k, .semibold))
             .frame(width: 64 * k, height: 64 * k)
             .background(Circle().fill(Color.black.opacity(0.45)))
             .overlay(Circle().stroke(Color.white.opacity(0.16), lineWidth: 1.5 * k))
@@ -290,7 +290,7 @@ struct CourseSelectView: View {
             ForEach(0...model.courseNames.count, id: \.self) { i in
                 let selected: Bool = i == model.courseIndex
                 Text(i < model.courseNames.count ? model.courseNames[i] : "Random")
-                    .font(.system(size: 22 * k, weight: selected ? .semibold : .medium))
+                    .font(TVFont.make(22 * k, selected ? .semibold : .medium))
                     .foregroundColor(selected ? .black : .white.opacity(0.75))
                     .padding(.horizontal, 20 * k)
                     .padding(.vertical, 12 * k)
@@ -305,10 +305,10 @@ struct CourseSelectView: View {
 
     private func startButton(_ k: CGFloat) -> some View {
         VStack(alignment: .trailing, spacing: 8 * k) {
-            Text("Click, or ←/→ hole · ↑/↓ course").font(.system(size: 18 * k, weight: .medium)).opacity(0.7)
+            Text("Click, or ←/→ hole · ↑/↓ course").font(TVFont.make(18 * k, .medium)).opacity(0.7)
             HStack(spacing: 12 * k) {
-                Text("Start round").font(.system(size: 26 * k, weight: .semibold))
-                Image(systemName: "return").font(.system(size: 22 * k, weight: .bold))
+                Text("Start round").font(TVFont.make(26 * k, .semibold))
+                Image(systemName: "return").font(TVFont.make(22 * k, .bold))
             }
             .foregroundColor(.black)
             .padding(.horizontal, 30 * k)
@@ -322,7 +322,7 @@ struct CourseSelectView: View {
 
     private func chip(_ text: String, fill: Color, text color: Color, _ k: CGFloat) -> some View {
         Text(text)
-            .font(.system(size: 20 * k, weight: .semibold))
+            .font(TVFont.make(20 * k, .semibold))
             .foregroundColor(color)
             .padding(.horizontal, 14 * k)
             .padding(.vertical, 7 * k)
@@ -331,8 +331,8 @@ struct CourseSelectView: View {
 
     private func miniCard(_ value: String, _ label: String, _ k: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 4 * k) {
-            Text(value).font(.system(size: 34 * k, weight: .semibold)).monospacedDigit()
-            Text(label).font(.system(size: 18 * k, weight: .medium)).opacity(0.75)
+            Text(value).font(TVFont.make(34 * k, .semibold)).monospacedDigit()
+            Text(label).font(TVFont.make(18 * k, .medium)).opacity(0.75)
         }
         .padding(16 * k)
         .frame(maxWidth: .infinity, alignment: .leading)

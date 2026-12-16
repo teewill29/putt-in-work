@@ -129,11 +129,18 @@ struct RoundHUD: View {
             (l.map { PlayController.distanceText($0.distanceM) } ?? "---", "PUTT LENGTH"),
             (l.map { String(format: "%.1f", $0.rollOutSpeedMps * 2.236936) } ?? "---", "ROLL SPEED mph")]
         return VStack(alignment: .leading, spacing: 6 * k) {
-            Text("LAST PUTT").font(.system(size: 15 * k, weight: .heavy)).opacity(0.7).padding(.leading, 4 * k)
-            LazyVGrid(columns: [GridItem(.fixed(150 * k), spacing: 6 * k), GridItem(.fixed(150 * k), spacing: 6 * k)],
-                      spacing: 6 * k) {
-                ForEach(cells.indices, id: \.self) { i in tile(cells[i].0, cells[i].1, k) }
+            Text("LAST PUTT").font(TVFont.make(15 * k, .heavy)).opacity(0.7).padding(.leading, 4 * k)
+            // Plain rows, not LazyVGrid: a lazy grid takes the whole width and centers its columns,
+            // which put these tiles in the middle of the TV over the flag (owner, build 45).
+            VStack(alignment: .leading, spacing: 6 * k) {
+                ForEach(0..<(cells.count / 2), id: \.self) { row in
+                    HStack(spacing: 6 * k) {
+                        tile(cells[2 * row].0, cells[2 * row].1, k)
+                        tile(cells[2 * row + 1].0, cells[2 * row + 1].1, k)
+                    }
+                }
             }
+            .fixedSize()
         }
     }
 
@@ -145,11 +152,11 @@ struct RoundHUD: View {
     private func tile(_ value: String, _ label: String, _ k: CGFloat, width: CGFloat? = nil) -> some View {
         VStack(spacing: 3 * k) {
             Text(value)
-                .font(.system(size: 27 * k, weight: .bold, design: .rounded))
+                .font(TVFont.make(27 * k, .bold))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
-            Text(label).font(.system(size: 12 * k, weight: .bold)).opacity(0.7)
+            Text(label).font(TVFont.make(12 * k, .bold)).opacity(0.7)
         }
         .padding(.vertical, 10 * k)
         .padding(.horizontal, 6 * k)
@@ -160,14 +167,14 @@ struct RoundHUD: View {
     private func scoreChip(_ k: CGFloat) -> some View {
         HStack(spacing: 0) {
             VStack(spacing: 2 * k) {
-                Text(ScorecardView.toParText(m.toPar)).font(.system(size: 34 * k, weight: .heavy, design: .rounded))
-                Text("TO PAR").font(.system(size: 12 * k, weight: .bold)).opacity(0.7)
+                Text(ScorecardView.toParText(m.toPar)).font(TVFont.make(34 * k, .heavy))
+                Text("TO PAR").font(TVFont.make(12 * k, .bold)).opacity(0.7)
             }
             .frame(width: 110 * k)
             Rectangle().fill(Color.white.opacity(0.15)).frame(width: 1.5 * k, height: 50 * k)
             VStack(spacing: 2 * k) {
-                Text(m.played > 0 ? "\(m.played)" : "–").font(.system(size: 34 * k, weight: .heavy, design: .rounded))
-                Text("THRU").font(.system(size: 12 * k, weight: .bold)).opacity(0.7)
+                Text(m.played > 0 ? "\(m.played)" : "–").font(TVFont.make(34 * k, .heavy))
+                Text("THRU").font(TVFont.make(12 * k, .bold)).opacity(0.7)
             }
             .frame(width: 110 * k)
         }
@@ -181,14 +188,14 @@ struct RoundHUD: View {
     private func holeBadge(_ k: CGFloat) -> some View {
         HStack(spacing: 0) {
             Text("\(m.hole)")
-                .font(.system(size: 52 * k, weight: .heavy, design: .rounded))
+                .font(TVFont.make(52 * k, .heavy))
                 .foregroundColor(.black)
                 .frame(width: 92 * k, height: 92 * k)
                 .background(Color.white)
             VStack(alignment: .leading, spacing: 4 * k) {
-                Text(m.courseName).font(.system(size: 28 * k, weight: .bold)).lineLimit(1)
+                Text(m.courseName).font(TVFont.make(28 * k, .bold)).lineLimit(1)
                 Text("PAR \(m.par) · " + PlayController.distanceText(m.distanceM).uppercased())
-                    .font(.system(size: 19 * k, weight: .semibold)).opacity(0.8)
+                    .font(TVFont.make(19 * k, .semibold)).opacity(0.8)
             }
             .padding(.horizontal, 20 * k)
             .frame(width: 270 * k, height: 92 * k, alignment: .leading)
@@ -222,14 +229,14 @@ struct RoundHUD: View {
         let acrossText: String = abs(across) < 0.05 ? "0.0% FLAT" : String(format: "%.1f%% %@", abs(across), across > 0 ? "L→R" : "R→L")
         return VStack(spacing: 0) {
             HStack {
-                Label("GREEN", systemImage: "scope").font(.system(size: 15 * k, weight: .bold))
+                Label("GREEN", systemImage: "scope").font(TVFont.make(15 * k, .bold))
                 Spacer()
                 ForEach([0.5, 1.5, 2.5, 3.5, 5.0], id: \.self) { p in
                     let c = SlopeMapImage.color(p)
                     RoundedRectangle(cornerRadius: 2 * k).fill(Color(red: c.0, green: c.1, blue: c.2))
                         .frame(width: 18 * k, height: 10 * k)
                 }
-                Text("SLOPE").font(.system(size: 11 * k, weight: .bold)).opacity(0.7)
+                Text("SLOPE").font(TVFont.make(11 * k, .bold)).opacity(0.7)
             }
             .padding(.horizontal, 12 * k)
             .padding(.vertical, 8 * k)
@@ -246,7 +253,7 @@ struct RoundHUD: View {
                 Spacer()
                 Text(acrossText)
             }
-            .font(.system(size: 17 * k, weight: .bold))
+            .font(TVFont.make(17 * k, .bold))
             .monospacedDigit()
             .padding(.horizontal, 12 * k)
             .padding(.vertical, 8 * k)
@@ -293,14 +300,14 @@ struct RoundHUD: View {
             Rectangle().fill(Color.white.opacity(0.2)).frame(width: 1.5 * k, height: 26 * k)
             Text(m.gimmeFt > 0 ? String(format: "GIMME %g FT", m.gimmeFt) : "NO GIMMES").padding(.horizontal, 20 * k)
         }
-        .font(.system(size: 20 * k, weight: .bold))
+        .font(TVFont.make(20 * k, .bold))
         .padding(.vertical, 10 * k)
         .background(Capsule().fill(Color.black.opacity(0.6)))
     }
 
     private func banner(_ text: String, _ color: Color, _ k: CGFloat) -> some View {
         Text(text)
-            .font(.system(size: 52 * k, weight: .heavy, design: .rounded))
+            .font(TVFont.make(52 * k, .heavy))
             .foregroundColor(color)
             .multilineTextAlignment(.center)
             .padding(.horizontal, 30 * k)
@@ -311,7 +318,7 @@ struct RoundHUD: View {
     private func statusChip(_ k: CGFloat) -> some View {
         HStack(spacing: 12 * k) {
             Circle().fill(m.statusColor).frame(width: 18 * k, height: 18 * k)
-            Text(m.status).font(.system(size: 30 * k, weight: .heavy))
+            Text(m.status).font(TVFont.make(30 * k, .heavy))
         }
         .padding(.horizontal, 24 * k)
         .padding(.vertical, 10 * k)
@@ -326,7 +333,7 @@ struct RoundHUD: View {
                 .tvTap(act { $0.aimReset() })
             Text("›››").tvTap(act { $0.aimRight() })
         }
-        .font(.system(size: 46 * k, weight: .heavy))
+        .font(TVFont.make(46 * k, .heavy))
         .padding(.horizontal, 26 * k)
         .background(Capsule().fill(Color.black.opacity(0.35)))
     }
@@ -340,14 +347,14 @@ struct RoundHUD: View {
             VStack(spacing: 0) {
                 VStack(spacing: 2 * k) {
                     Text(PlayController.distanceText(m.distanceM))
-                        .font(.system(size: 34 * k, weight: .heavy, design: .rounded))
+                        .font(TVFont.make(34 * k, .heavy))
                     Rectangle().fill(Color.white.opacity(0.3)).frame(height: 1.5 * k)
                     HStack(spacing: 4 * k) {
                         Image(systemName: inches >= 0 ? "arrowtriangle.up.fill" : "arrowtriangle.down.fill")
                             .foregroundColor(inches >= 0 ? Self.lime : Color(red: 1, green: 0.6, blue: 0.3))
                         Text(String(format: "%.0f in", abs(inches)))
                     }
-                    .font(.system(size: 18 * k, weight: .bold))
+                    .font(TVFont.make(18 * k, .bold))
                 }
                 .padding(.horizontal, 16 * k)
                 .padding(.vertical, 8 * k)
@@ -397,8 +404,8 @@ struct TVToolbar: View {
         HStack(spacing: 2 * k) {
             ForEach(items.indices, id: \.self) { i in
                 VStack(spacing: 4 * k) {
-                    Image(systemName: items[i].symbol).font(.system(size: 22 * k, weight: .semibold))
-                    Text(items[i].label).font(.system(size: 11 * k, weight: .bold)).opacity(0.85)
+                    Image(systemName: items[i].symbol).font(TVFont.make(22 * k, .semibold))
+                    Text(items[i].label).font(TVFont.make(11 * k, .bold)).opacity(0.85)
                 }
                 .foregroundColor(items[i].on ? CourseSelectView.lime : .white)
                 .frame(width: 74 * k, height: 58 * k)

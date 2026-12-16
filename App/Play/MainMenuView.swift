@@ -72,10 +72,10 @@ struct MainMenuView: View {
                     topBar(k)
                     VStack(alignment: .leading, spacing: 10 * k) {
                         Text(sel.title.uppercased())
-                            .font(.system(size: 150 * k, weight: .heavy))
+                            .font(TVFont.make(150 * k, .heavy))
                             .tracking(4 * k)
                         Text(sel.subtitle)
-                            .font(.system(size: 34 * k, weight: .medium))
+                            .font(TVFont.make(34 * k, .medium))
                             .opacity(0.85)
                     }
                     .padding(.top, 70 * k)
@@ -89,7 +89,7 @@ struct MainMenuView: View {
                     }
                     .padding(.horizontal, 70 * k)
                     Text("←/→ choose · Return open · Esc closes the green")
-                        .font(.system(size: 20 * k, weight: .medium))
+                        .font(TVFont.make(20 * k, .medium))
                         .opacity(0.6)
                         .padding(.leading, 70 * k)
                         .padding(.vertical, 26 * k)
@@ -108,7 +108,7 @@ struct MainMenuView: View {
     private func topBar(_ k: CGFloat) -> some View {
         HStack {
             Label("Close", systemImage: "xmark")
-                .font(.system(size: 22 * k, weight: .semibold))
+                .font(TVFont.make(22 * k, .semibold))
                 .padding(.horizontal, 22 * k)
                 .padding(.vertical, 12 * k)
                 .background(Capsule().fill(Color.white.opacity(0.1)))
@@ -117,7 +117,7 @@ struct MainMenuView: View {
             Wordmark(k: k)
             Spacer()
             Label(m.marksDone ? "Marks set" : "Marks not set", systemImage: m.marksDone ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .font(.system(size: 22 * k, weight: .semibold))
+                .font(TVFont.make(22 * k, .semibold))
                 .foregroundColor(m.marksDone ? Self.lime : Color(red: 1, green: 0.7, blue: 0.3))
                 .padding(.horizontal, 22 * k)
                 .padding(.vertical, 12 * k)
@@ -135,7 +135,7 @@ struct MainMenuView: View {
             ZStack {
                 LinearGradient(colors: c.colors, startPoint: .topLeading, endPoint: .bottomTrailing)
                 Image(systemName: c.symbol)
-                    .font(.system(size: 120 * k, weight: .semibold))
+                    .font(TVFont.make(120 * k, .semibold))
                     .foregroundColor(.white.opacity(0.9))
                     .shadow(color: .black.opacity(0.4), radius: 10 * k)
                 if warn {
@@ -153,9 +153,9 @@ struct MainMenuView: View {
             }
             .frame(height: 260 * k)
             VStack(alignment: .leading, spacing: 6 * k) {
-                Text(c.title.uppercased()).font(.system(size: 38 * k, weight: .heavy))
+                Text(c.title.uppercased()).font(TVFont.make(38 * k, .heavy))
                 Text(c.detail)
-                    .font(.system(size: 19 * k, weight: .semibold))
+                    .font(TVFont.make(19 * k, .semibold))
                     .foregroundColor(warn ? Color(red: 1, green: 0.7, blue: 0.3) : (index == 3 ? Self.lime : .white.opacity(0.75)))
                     .lineLimit(2)
             }
@@ -183,8 +183,8 @@ struct Wordmark: View {
                 Circle().fill(Color.white).frame(width: 20 * k, height: 20 * k).offset(x: 6 * k, y: -6 * k)
             }
             HStack(spacing: 8 * k) {
-                Text("PUTT").font(.system(size: 34 * k, weight: .heavy))
-                Text("IN WORK").font(.system(size: 34 * k, weight: .light))
+                Text("PUTT").font(TVFont.make(34 * k, .heavy))
+                Text("IN WORK").font(TVFont.make(34 * k, .light))
             }
             .tracking(3 * k)
         }

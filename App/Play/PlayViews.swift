@@ -39,20 +39,20 @@ struct TVHUD: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 4 * k) {
                         Text(play.headerText)
-                            .font(.system(size: 24 * k, weight: .heavy))
+                            .font(TVFont.make(24 * k, .heavy))
                             .tracking(2 * k)
                             .opacity(0.85)
                         Text(play.targetText)
-                            .font(.system(size: 112 * k, weight: .heavy, design: .rounded))
+                            .font(TVFont.make(112 * k, .heavy))
                             .monospacedDigit()
                         ForEach(play.infoLines, id: \.self) { line in
                             Text(line)
-                                .font(.system(size: 32 * k, weight: .semibold))
+                                .font(TVFont.make(32 * k, .semibold))
                                 .opacity(0.92)
                         }
                         HStack(spacing: 12 * k) {
                             Circle().fill(play.statusColor).frame(width: 20 * k, height: 20 * k)
-                            Text(play.statusText).font(.system(size: 38 * k, weight: .heavy))
+                            Text(play.statusText).font(TVFont.make(38 * k, .heavy))
                         }
                         .padding(.top, 10 * k)
                     }
@@ -62,7 +62,7 @@ struct TVHUD: View {
                         VStack(alignment: .trailing, spacing: 6 * k) {
                             ForEach(play.statsLines, id: \.self) { Text($0) }
                         }
-                        .font(.system(size: 30 * k, weight: .semibold))
+                        .font(TVFont.make(30 * k, .semibold))
                         .monospacedDigit()
                         .modifier(SimPanel(k: k, accent: Color(red: 0.95, green: 0.75, blue: 0.2)))
                     }
@@ -104,7 +104,7 @@ struct TVHUD: View {
     @ViewBuilder private func card(_ k: CGFloat) -> some View {
         if let r = play.rejection {
             Text(r)
-                .font(.system(size: 48 * k, weight: .heavy))
+                .font(TVFont.make(48 * k, .heavy))
                 .foregroundColor(Color(red: 1, green: 0.45, blue: 0.4))
                 .multilineTextAlignment(.center)
                 .modifier(SimPanel(k: k, accent: Color(red: 1, green: 0.35, blue: 0.3)))
@@ -121,10 +121,10 @@ struct TVHUD: View {
                             rolledM: Double, last: (String, String), _ k: CGFloat) -> some View {
         VStack(spacing: 12 * k) {
             Text(headline)
-                .font(.system(size: 76 * k, weight: .heavy, design: .rounded))
+                .font(TVFont.make(76 * k, .heavy))
                 .foregroundColor(color)
             if let sub {
-                Text(sub).font(.system(size: 40 * k, weight: .bold)).foregroundColor(.white)
+                Text(sub).font(TVFont.make(40 * k, .bold)).foregroundColor(.white)
             }
             HStack(spacing: 44 * k) {
                 stat("Ball speed", String(format: "%.1f mph", launchSpeedMps * 2.236936), k)
@@ -157,10 +157,10 @@ struct TVHUD: View {
         }
         return VStack(spacing: 12 * k) {
             Text(headline)
-                .font(.system(size: 76 * k, weight: .heavy, design: .rounded))
+                .font(TVFont.make(76 * k, .heavy))
                 .foregroundColor(color)
             Text(rightReadText(a))
-                .font(.system(size: 40 * k, weight: .bold))
+                .font(TVFont.make(40 * k, .bold))
             HStack(spacing: 44 * k) {
                 stat("Your feel", PlayController.distanceText(a.feelM), k)
                 stat("Read error", signed(a.feelErrorM, "long", "short"), k)
@@ -182,8 +182,8 @@ struct TVHUD: View {
 
     private func stat(_ label: String, _ value: String, _ k: CGFloat) -> some View {
         VStack(spacing: 2 * k) {
-            Text(value).font(.system(size: 50 * k, weight: .bold, design: .rounded))
-            Text(label).font(.system(size: 24 * k, weight: .medium)).opacity(0.75)
+            Text(value).font(TVFont.make(50 * k, .bold))
+            Text(label).font(TVFont.make(24 * k, .medium)).opacity(0.75)
         }
     }
 }
