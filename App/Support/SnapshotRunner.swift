@@ -59,9 +59,9 @@ enum SnapshotRunner {
             r.slopeGridVisible = true
             r.lookTopDown()
             save("hole\(h)-top")
-            log.append(String(format: "hole%d: %.1f ft, rise %.1f in, max slope %.1f%%", h,
+            log.append(String(format: "hole%d: %.1f ft, rise %.1f in, par %d", h,
                               Units.feet(fromMeters: round.distanceToCupM), Units.inches(fromMeters: round.riseToCupM),
-                              100 * GreenGenerator.maxSlope(round.green, around: round.cup, radius: 30)))
+                              round.hole.par))
             round.nextHole()
         }
         try? log.joined(separator: "\n").write(to: dir.appendingPathComponent("log.txt"), atomically: true, encoding: .utf8)

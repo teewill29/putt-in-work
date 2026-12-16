@@ -202,7 +202,7 @@ final class SceneKitGreen: GreenRenderer {
         let t = buildTerrain(g)
         scene.rootNode.addChildNode(t.node)
         terrain = t.node
-        floorNode.position = SCNVector3(0, CGFloat(t.baseHeight - 0.01), 0)
+        floorNode.position = SCNVector3(0, CGFloat(t.baseHeight - 0.02), 0)
         let grid = buildSlopeGrid(g)
         grid.isHidden = !slopeGridVisible
         scene.rootNode.addChildNode(grid)
@@ -340,18 +340,25 @@ final class SceneKitGreen: GreenRenderer {
 
     // MARK: Camera
 
+    /// Behind the ball, 24° above it, pitched 10° down: the ball sits near the bottom of the
+    /// picture and the cup near the middle for short putts, higher for long ones, whatever the
+    /// distance. (Build 38's camera lost the ball off the bottom on a 14 ft putt with relief.)
     private func placeCamera() {
         guard green != nil else { return }
         let toCup = cupPos - ballPos
         let d = max(0.6, toCup.length)
         let u = toCup.length > 0.01 ? toCup / toCup.length : Vec2(1, 0)
-        let back = 1.0 + 0.11 * d
-        let up = 0.65 + 0.085 * d
+        let back = 1.6 + 0.06 * d
+        let up = back * tan(24 * Double.pi / 180)
         let eye = ballPos - u * back
-        camera.position = pos(eye, up + max(hAt(eye), hAt(ballPos)) - hAt(eye))
-        let target = ballPos + u * (d * 0.58)
-        camera.look(at: pos(target))
+        let eyeH = max(hAt(eye), hAt(ballPos)) + up
+        camera.position = SCNVector3(CGFloat(-eye.y), CGFloat(eyeH), CGFloat(-eye.x))
+        let ahead = eye + u * 10
+        let lookH = eyeH - 10 * tan(10 * Double.pi / 180)
+        camera.look(at: SCNVector3(CGFloat(-ahead.y), CGFloat(lookH), CGFloat(-ahead.x)),
+                    up: SCNVector3(0, 1, 0), localFront: SCNVector3(0, 0, -1))
     }
+
 
     // MARK: Terrain
 
@@ -365,7 +372,13 @@ final class SceneKitGreen: GreenRenderer {
         var edgeHeights: [Double] = []
         for i in 0..<nx { edgeHeights.append(grid.height(at: Vec2(lo.x + Double(i) * step, lo.y)) * Self.relief) }
         for i in 0..<nx { edgeHeights.append(grid.height(at: Vec2(lo.x + Double(i) * step, hi.y)) * Self.relief) }
-        let base = edgeHeights.reduce(0, +) / Double(max(1, edgeHeights.count))
+        // The far ground eases to the lowest height on the grid and the floor sits just under it,
+        // so the floor never cuts through a low part of the green (it hid a corner in build 38).
+        var minH = edgeHeights.min() ?? 0
+        for j in stride(from: 0, to: grid.rows, by: 2) {
+            for i in stride(from: 0, to: grid.cols, by: 2) { minH = min(minH, Double(grid.heightsM[j * grid.cols + i]) * Self.relief) }
+        }
+        let base = minH - 0.02
         let blendFrom = 1.5, blendTo = min(GreenGenerator.marginM, 0.5 * min(hi.x - lo.x, hi.y - lo.y)) - 0.3
         var verts: [SCNVector3] = [], normals: [SCNVector3] = [], uv0: [CGPoint] = [], uv1: [CGPoint] = []
         verts.reserveCapacity(nx * ny)
