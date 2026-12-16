@@ -55,8 +55,8 @@ enum Textures {
                 let grain = fine.hash(x * 7 + 3, y * 13 + 5)
                 let m = mid.value(u * 16, v * 16)
                 let c = coarse.value(u * 4, v * 4)
-                let t = 0.45 * blade + 0.2 * grain + 0.2 * m + 0.15 * c
-                hgt[y * n + x] = 0.7 * blade + 0.3 * grain
+                let t = 0.5 * blade + 0.08 * grain + 0.25 * m + 0.17 * c
+                hgt[y * n + x] = 0.85 * blade + 0.15 * grain
                 // Turf greens: darker blue-green to lighter yellow-green.
                 let r = 0.16 + 0.12 * t + 0.04 * (c - 0.5)
                 let g = 0.36 + 0.20 * t
@@ -202,11 +202,16 @@ enum Textures {
         return NSImage(cgImage: cgImage(w, h, px), size: NSSize(width: w, height: h))
     }
 
-    /// A dash: opaque first half, clear second half; repeats along the dash.
-    static func dash() -> NSImage {
-        image(64, 8) { c in
-            c.setFillColor(NSColor.white.cgColor)
-            c.fill(CGRect(x: 0, y: 0, width: 34, height: 8))
+    /// A dash in `color`: rounded, opaque first 60 %, clear after; repeats along the dash.
+    /// A dark edge keeps it readable on light turf.
+    static func dash(color: NSColor) -> NSImage {
+        image(64, 16) { c in
+            c.setFillColor(NSColor(white: 0, alpha: 0.35).cgColor)
+            c.addPath(CGPath(roundedRect: CGRect(x: 1, y: 1, width: 40, height: 14), cornerWidth: 7, cornerHeight: 7, transform: nil))
+            c.fillPath()
+            c.setFillColor(color.cgColor)
+            c.addPath(CGPath(roundedRect: CGRect(x: 3, y: 3, width: 36, height: 10), cornerWidth: 5, cornerHeight: 5, transform: nil))
+            c.fillPath()
         }
     }
 
@@ -230,10 +235,10 @@ enum Textures {
                 path.closeSubpath()
             }
             // Rough.
-            c.setFillColor(NSColor(calibratedRed: 0.70, green: 0.80, blue: 0.52, alpha: 1).cgColor)
+            c.setFillColor(NSColor(calibratedRed: 0.60, green: 0.74, blue: 0.42, alpha: 1).cgColor)
             c.fill(CGRect(x: 0, y: 0, width: w, height: h))
             // Collar: about 0.9 m of fringe around the green, slightly softer edge.
-            c.setStrokeColor(NSColor(calibratedRed: 0.80, green: 0.90, blue: 0.66, alpha: 1).cgColor)
+            c.setStrokeColor(NSColor(calibratedRed: 0.80, green: 0.90, blue: 0.64, alpha: 1).cgColor)
             c.setLineJoin(.round)
             c.setLineWidth(CGFloat(1.8 * pixelsPerM))
             c.addPath(path)

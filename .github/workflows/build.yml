@@ -153,6 +153,22 @@ jobs:
           /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c "Print :PIWGitSHA" "$APP/Contents/Info.plist"
 
+      - name: Render the green to PNGs (remote look check)
+        continue-on-error: true
+        run: |
+          mkdir -p snapshots
+          perl -e 'alarm 240; exec @ARGV' "$APP/Contents/MacOS/Putt In Work" --snapshots "$PWD/snapshots" \
+            || echo "snapshot run exited with $?"
+          ls -la snapshots
+
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: snapshots-build${{ github.run_number }}
+          path: snapshots/
+          retention-days: 14
+          if-no-files-found: warn
+
       - name: Zip
         run: ditto -c -k --sequesterRsrc --keepParent "$APP" PuttInWork.zip
 

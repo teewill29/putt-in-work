@@ -13,6 +13,12 @@ struct PuttInWorkApp: App {
     }
 }
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // CI: render the green to PNGs and quit (SnapshotRunner).
+        if SnapshotRunner.runIfAsked() { exit(0) }
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
