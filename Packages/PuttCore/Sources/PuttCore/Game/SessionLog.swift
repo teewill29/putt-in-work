@@ -20,6 +20,8 @@ public struct PuttRecord: Codable, Equatable, Sendable {
     public var leftM: Double?
     public var leaveM: Double
     public var outOfBounds: Bool
+    /// Round: stopped in the gimme circle (holed with one more stroke). Nil in drills and old files.
+    public var gimme: Bool?
 
     public init(time: Date, mode: String, hole: Int? = nil, stimpFt: Double, distanceToHoleM: Double, riseM: Double? = nil,
                 launchSpeedMps: Double, rollOutSpeedMps: Double, startLineRad: Double, aimOffsetM: Double? = nil, holed: Bool,
@@ -57,9 +59,10 @@ public struct PuttRecord: Codable, Equatable, Sendable {
                   startLineRad: p.startLineRad, aimOffsetM: aimOffsetM, holed: p.holed,
                   rolledM: (rest - p.from).length, longM: p.holed ? 0 : (rest - p.cup).dot(u),
                   leftM: p.holed ? 0 : (rest - p.cup).dot(n), leaveM: p.leaveM, outOfBounds: p.outOfBounds)
+        gimme = p.gimme
     }
 
-    public static let csvHeader = "time,mode,hole,stimp,hole_ft,rise_in,ball_speed_mph,rollout_mps,start_line_deg_left,aim_in_left,holed,rolled_ft,long_ft,left_in,leave_ft,out_of_bounds"
+    public static let csvHeader = "time,mode,hole,stimp,hole_ft,rise_in,ball_speed_mph,rollout_mps,start_line_deg_left,aim_in_left,holed,rolled_ft,long_ft,left_in,leave_ft,out_of_bounds,gimme"
 
     public var csvLine: String {
         func f(_ v: Double?, _ fmt: String) -> String { v.map { String(format: fmt, $0) } ?? "" }
@@ -70,7 +73,7 @@ public struct PuttRecord: Codable, Equatable, Sendable {
                 f(Units.degrees(fromRadians: startLineRad), "%.2f"), f(aimOffsetM.map(Units.inches(fromMeters:)), "%.1f"),
                 holed ? "1" : "0", f(Units.feet(fromMeters: rolledM), "%.2f"), f(longM.map(Units.feet(fromMeters:)), "%.2f"),
                 f(leftM.map(Units.inches(fromMeters:)), "%.1f"), f(Units.feet(fromMeters: leaveM), "%.2f"),
-                outOfBounds ? "1" : "0"].joined(separator: ",")
+                outOfBounds ? "1" : "0", gimme.map { $0 ? "1" : "0" } ?? ""].joined(separator: ",")
     }
 
     public static func csv(_ records: [PuttRecord]) -> String {

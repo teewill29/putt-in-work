@@ -14,9 +14,14 @@ public struct Course: Equatable, Sendable, Codable {
     public var stimpFt: Double
     public var holes: [CourseHole]
 
-    /// 18 generated greens; each first putt within `bandM` of the cup (default 8–45 ft).
+    /// First putts this long or longer are par 3, shorter ones par 2 (owner, Dec 16 2026).
+    public static let parThreeFromM = Units.meters(fromFeet: 50)
+
+    public static func par(forFirstPuttM d: Double) -> Int { d >= parThreeFromM - 1e-9 ? 3 : 2 }
+
+    /// 18 generated greens; each first putt within `bandM` of the cup (default 8–70 ft).
     public static func generated(seed: UInt64, holes count: Int = 18, stimpFt: Double = 10,
-                                 bandM: ClosedRange<Double> = Units.meters(fromFeet: 8)...Units.meters(fromFeet: 45)) -> Course {
+                                 bandM: ClosedRange<Double> = Units.meters(fromFeet: 8)...Units.meters(fromFeet: 70)) -> Course {
         var rng = SplitMix64(seed: seed)
         var holes: [CourseHole] = []
         for _ in 0..<count {
@@ -25,7 +30,8 @@ public struct Course: Equatable, Sendable, Codable {
             for _ in 0..<10 {
                 let cup = Int(rng.next() % UInt64(g.cups.count))
                 if let s = GreenGenerator.startSpot(on: g, cup: g.cups[cup], bandM: bandM, rng: &rng) {
-                    holes.append(CourseHole(greenSeed: gs, cupIndex: cup, start: s, par: 2))
+                    holes.append(CourseHole(greenSeed: gs, cupIndex: cup, start: s,
+                                            par: par(forFirstPuttM: (s - g.cups[cup]).length)))
                     break
                 }
             }
@@ -51,6 +57,10 @@ public struct GreenPutt: Sendable {
     public var outOfBounds: Bool
     /// Where the next putt is played from (the rest spot, the edge after OOB, or the cup).
     public var nextLie: Vec2
+    /// Stopped inside the gimme circle: the hole is finished with one more stroke.
+    public var gimme = false
+    /// Which hole of the round (0-based).
+    public var holeIndex = 0
     public var holed: Bool { roll.outcome == .holed }
     public var leaveM: Double { holed ? 0 : (nextLie - cup).length }
 }
@@ -70,6 +80,8 @@ public struct Round: Sendable {
     public private(set) var putts: [GreenPutt] = []
     /// Strokes after which the ball is picked up (scored as this many).
     public var maxStrokes = 6
+    /// Gimme circle radius (0 = none): a putt that stops this close is holed with one more stroke.
+    public var gimmeM = 0.0
     public static let outOfBoundsM = 1.5
     private let simulator = RollSimulator(sampleIntervalSec: 1.0 / 120.0, maxDurationSec: 30)
 
@@ -127,12 +139,14 @@ public struct Round: Sendable {
                 lie = edge.point + inward * (2 * Ball.radiusM)
             }
         }
+        let gimme = roll.outcome != .holed && !oob && gimmeM > 0 && (lie - cup).length <= gimmeM
         let putt = GreenPutt(from: ball, cup: cup, aimRad: aim, startLineRad: startLineRad, rollOutSpeedMps: v,
-                             launchSpeedMps: launchSpeedMps, roll: roll, outOfBounds: oob, nextLie: lie)
+                             launchSpeedMps: launchSpeedMps, roll: roll, outOfBounds: oob, nextLie: lie, gimme: gimme,
+                             holeIndex: holeIndex)
         putts.append(putt)
-        strokes[strokes.count - 1] += 1 + (oob ? 1 : 0)
-        ball = lie
-        if putt.holed || strokes[strokes.count - 1] >= maxStrokes {
+        strokes[strokes.count - 1] += 1 + (oob ? 1 : 0) + (gimme ? 1 : 0)
+        ball = gimme ? cup : lie
+        if putt.holed || gimme || strokes[strokes.count - 1] >= maxStrokes {
             strokes[strokes.count - 1] = min(strokes[strokes.count - 1], maxStrokes)
             holeDone = true
         }

@@ -102,6 +102,11 @@ The owner wants the putting view to work like the putting screens in commercial 
 - Hole out in as few strokes as possible. Scorecard vs. "par 2" per hole.
 - After a putt stops, the next putt starts from where the ball stopped, with the aim reset toward the cup.
 - Green reading aids: the slope grid (see Look on the TV), toggleable. Off = honest practice.
+- **Owner, Dec 16 2026 (next build):**
+  - **Goal is fewest putts and as few 3-putts as possible.** Keep par, but realistic for a mid-high handicapper: par 2, and par 3 when the first putt is 50 ft or longer. First putts range up to about 70 ft so long lags come up.
+  - **Gimme circle:** a ring around the cup, radius set from 1 to 10 ft (0 = off). A putt that stops inside it is holed with one more stroke, as if the putt were picked up.
+  - **Click to aim:** clicking a spot on the green on the TV picture puts the aim marker there (the arrow keys still nudge it).
+  - **Strokes gained at the end of a round:** each putt scores (expected putts from where it started) − (expected putts from where it finished) − 1, using a published putting baseline by distance (PGA Tour by default, from Mark Broadie's *Every Shot Counts* tables; the baseline is shown on screen and kept in code with its source). Round summary: total putts, strokes gained putting, 1-putts, 3-putts, first-putt leave (lag) and make % by distance band (0–5, 5–10, 10–20, 20–40, 40+ ft), saved with the session.
 - Courses come from:
   - The procedural generator (Phase 2)
   - JSON files the owner uploads (Phase 2, format in `PHYSICS.md`)
