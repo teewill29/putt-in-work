@@ -24,4 +24,6 @@ protocol GreenRenderer: AnyObject {
     func showOverview(ball: Vec2, cup: Vec2)
     /// A green point's place on screen once the camera settles (overview or play view), as fractions of the view (0,0 = top left).
     func screenPoint(of p: Vec2, aspect: Double) -> CGPoint?
+    /// The same for a point `heightM` above the green (the top of the aim pole).
+    func screenPoint(of p: Vec2, heightM: Double, aspect: Double) -> CGPoint?
 }

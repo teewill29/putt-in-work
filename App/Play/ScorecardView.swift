@@ -38,6 +38,8 @@ struct ScorecardView: View {
     static let paper = Color(red: 0.96, green: 0.97, blue: 0.95)
     static let red = Color(red: 0.70, green: 0.12, blue: 0.14)
     static let lime = CourseSelectView.lime
+    /// Card body height (1080p units), the same on both tabs so switching doesn't jump.
+    static let bodyHeight: CGFloat = 520
 
     var body: some View {
         GeometryReader { geo in
@@ -169,7 +171,7 @@ struct ScorecardView: View {
             Spacer(minLength: 0)
             legend(k)
         }
-        .frame(height: 430 * k)
+        .frame(height: Self.bodyHeight * k)
         .background(Self.paper)
     }
 
@@ -359,16 +361,21 @@ struct StatisticsView: View {
     let k: CGFloat
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 26 * k) {
+        VStack(alignment: .leading, spacing: 16 * k) {
             if let s = summary {
-                HStack(spacing: 18 * k) {
+                HStack(spacing: 16 * k) {
                     tile(String(format: "%+.1f", s.strokesGained), "Strokes gained", "vs " + s.baselineName,
                          color: s.strokesGained >= 0 ? Color(red: 0.1, green: 0.55, blue: 0.25) : ScorecardView.red)
                     tile("\(s.strokes)", "Putts", String(format: "%.2f per hole", Double(s.strokes) / Double(max(1, s.holes))))
                     tile("\(s.onePutts)", "1-putts", "of \(s.holes) holes")
                     tile("\(s.threePutts)", "3-putts", s.threePutts == 0 ? "none" : "3 or more")
-                    tile(s.firstPuttLeaveM.map(PlayController.lengthText) ?? "–", "First-putt leave", "average")
                     tile("\(scoreCount { $0 == .birdie || $0 == .eagleOrBetter })", "Birdies", "\(scoreCount { $0 == .par }) pars")
+                }
+                HStack(spacing: 16 * k) {
+                    tile("\(s.puttsMade)", "Putts made", s.strokes > 0 ? "of \(s.strokes) putts" : "–")
+                    tile(Self.feetTotal(s.madeDistanceM), "Distance made", "total holed")
+                    tile(s.longestMadeM.map(PlayController.lengthText) ?? "–", "Longest make", "this round")
+                    tile(s.firstPuttLeaveM.map(PlayController.lengthText) ?? "–", "First-putt leave", "average")
                 }
                 Text("MAKES AND STROKES GAINED BY DISTANCE")
                     .font(TVFont.make(20 * k, .bold))
@@ -383,11 +390,16 @@ struct StatisticsView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(30 * k)
+        .padding(24 * k)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: 430 * k)
+        .frame(height: ScorecardView.bodyHeight * k)
         .background(ScorecardView.paper)
         .foregroundColor(ScorecardView.ink)
+    }
+
+    /// Whole feet for a running total (inches would be noise on 40+ ft).
+    static func feetTotal(_ m: Double) -> String {
+        "\(Int(Units.feet(fromMeters: m).rounded())) ft"
     }
 
     private func scoreCount(_ f: (Scorecard.Mark) -> Bool) -> Int {
@@ -395,12 +407,12 @@ struct StatisticsView: View {
     }
 
     private func tile(_ value: String, _ title: String, _ sub: String, color: Color = ScorecardView.ink) -> some View {
-        VStack(alignment: .leading, spacing: 4 * k) {
-            Text(value).font(TVFont.make(52 * k, .heavy)).foregroundColor(color)
-            Text(title.uppercased()).font(TVFont.make(19 * k, .bold))
-            Text(sub).font(TVFont.make(17 * k, .medium)).opacity(0.6)
+        VStack(alignment: .leading, spacing: 2 * k) {
+            Text(value).font(TVFont.make(44 * k, .heavy)).foregroundColor(color)
+            Text(title.uppercased()).font(TVFont.make(18 * k, .bold))
+            Text(sub).font(TVFont.make(16 * k, .medium)).opacity(0.6)
         }
-        .padding(18 * k)
+        .padding(14 * k)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 14 * k).fill(Color.black.opacity(0.05)))
     }

@@ -66,10 +66,16 @@ branding.
    - Buttons: Replay (the last roll on the green at half speed), Scorecard, Continue.
    - The camera clip replay of the stroke comes later: it needs frames kept from the putt test.
 
-## Next build (owner, Dec 16 2026; not started)
+## Build 47 (owner, Dec 16 2026)
 
-- **Aim marker, GSPro style.** Remove the aim line from the ball and the aim circle. The aim is the
-  distance card over the pin: it sits on a thin pole planted at the aim point and moves with the aim
-  (click or ←/→). The real flag stays in the cup. At the default aim the card is over the flag.
-- **Statistics tab:** add total distance of putts made, putts made, and the other putting stats the
-  owner picks (he's choosing which ones).
+- **Aim marker, GSPro style.** No aim line from the ball and no aim circle. The aim is a thin white
+  pole (7 ft) planted at the aim point with the distance card on top; it moves with the aim (click
+  or ←/→). The real flag stays in the cup. With the aim on the hole the pole is hidden and the card
+  sits on the flagstick.
+- **Grid squared to the target line.** The slope grid is laid out along the ball → aim line and
+  re-anchored on the ball, so its lines run with and across the putt; it turns when the aim moves
+  (rebuilt 150 ms after the aim stops). The break dashes are cells of that grid.
+- **Stimp in rounds.** −/+ on the course-select conditions card (and the Mac panel) sets the round's
+  green speed before teeing off; locked once the round starts.
+- **Statistics tab:** a second row of tiles: putts made, distance made (total feet holed), longest
+  make, first-putt leave. More stats when the owner sends his list.

@@ -232,6 +232,36 @@ final class ParGimmeStrokesGainedTests: XCTestCase {
             XCTAssertEqual(s.bands.reduce(0) { $0 + $1.strokesGained }, s.strokesGained, accuracy: 1e-9)
         }
         XCTAssertNotNil(s.firstPuttLeaveM)
+        let made = r.putts.filter(\.holed)
+        XCTAssertEqual(s.puttsMade, made.count)
+        XCTAssertEqual(s.bands.reduce(0) { $0 + $1.makes }, s.puttsMade)
+        let total = made.reduce(0.0) { $0 + ($1.from - $1.cup).length }
+        XCTAssertEqual(s.madeDistanceM, total, accuracy: 1e-9)
+        if made.isEmpty { XCTAssertNil(s.longestMadeM) }
+        else {
+            XCTAssertEqual(s.longestMadeM!, made.map { ($0.from - $0.cup).length }.max()!, accuracy: 1e-9)
+            XCTAssertLessThanOrEqual(s.longestMadeM!, s.madeDistanceM + 1e-9)
+        }
+    }
+
+    func testMadeStatsCountOnlyHoledPutts() {
+        // One hole holed from the start in one stroke: made distance is the start distance.
+        var r = Round(course: Course.generated(seed: 34, holes: 1))
+        let d = r.distanceToCupM
+        var tries = 0
+        while !r.holeDone && tries < 12 {
+            let v = FlatRoll(stimpFt: r.green.stimpFt).launchSpeedMps(forDistanceM: r.distanceToCupM + 0.3)
+            r.play(rollOutSpeedMps: v, launchSpeedMps: v, startLineRad: 0)
+            tries += 1
+        }
+        let s = RoundSummary(round: r)
+        let made = r.putts.filter(\.holed)
+        XCTAssertEqual(s.puttsMade, made.count)
+        XCTAssertLessThanOrEqual(s.puttsMade, 1)
+        if r.putts.count == 1 && r.putts[0].holed {
+            XCTAssertEqual(s.madeDistanceM, d, accuracy: 1e-6)
+            XCTAssertEqual(s.longestMadeM!, d, accuracy: 1e-6)
+        }
     }
 }
 

@@ -53,6 +53,12 @@ public struct RoundSummary: Sendable, Codable {
     public var threePutts: Int
     /// Mean distance first putts finished from the cup (holed ones count as 0).
     public var firstPuttLeaveM: Double?
+    /// Putts holed on finished holes (gimme tap-ins are not putts and don't count).
+    public var puttsMade: Int
+    /// Σ of the start distances of the putts that were holed.
+    public var madeDistanceM: Double
+    /// Longest holed putt; nil when nothing went in.
+    public var longestMadeM: Double?
     public var bands: [Band]
 
     public static let bandEdgesFt: [Double] = [0, 5, 10, 20, 40]
@@ -80,6 +86,10 @@ public struct RoundSummary: Sendable, Codable {
             firsts.append(p.leaveM)
         }
         firstPuttLeaveM = firsts.isEmpty ? nil : firsts.reduce(0, +) / Double(firsts.count)
+        let made = finished.filter(\.holed).map { ($0.from - $0.cup).length }
+        puttsMade = made.count
+        madeDistanceM = made.reduce(0, +)
+        longestMadeM = made.max()
         let edges = Self.bandEdgesFt.map(Units.meters(fromFeet:))
         var bands: [Band] = []
         for (k, lo) in edges.enumerated() {

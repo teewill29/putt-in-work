@@ -233,7 +233,14 @@ struct PlayPanel: View {
                         Button("Pick up") { play.pickUp() }
                         Button(play.selecting ? "Start round (Return)" : "Next hole (Return)") { play.skip() }
                         Button("Restart round") { play.newSession() }
-                        Text(String(format: "stimp %g", play.round?.green.stimpFt ?? play.stimpFt)).foregroundColor(.secondary)
+                        if play.selecting {
+                            // Green speed for the round: set before it starts.
+                            Button("−") { play.changeStimp(by: -0.5) }
+                            Text(String(format: "stimp %g", play.stimpFt)).font(.system(size: 18, weight: .semibold)).frame(minWidth: 90)
+                            Button("+") { play.changeStimp(by: 0.5) }
+                        } else {
+                            Text(String(format: "stimp %g", play.round?.green.stimpFt ?? play.stimpFt)).foregroundColor(.secondary)
+                        }
                     } else if play.modeChoice == .read {
                         Text("Feel").font(.headline)
                         Button("−") { play.changeTarget(byFt: -1) }.disabled(play.readAnswer != nil)

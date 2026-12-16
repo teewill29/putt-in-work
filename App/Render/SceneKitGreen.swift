@@ -45,6 +45,14 @@ final class SceneKitGreen: GreenRenderer {
     /// Heights are drawn this many times taller than they are, so a 2 % slope shows in the
     /// shading and the grid's drape (physics, numbers and the ball's path use the true heights).
     static let relief = 2.0
+    /// Aim pole height: the flagstick's, so the card reads at the same height over either.
+    static let aimPoleM = 2.13
+    /// Where the slope grid is squared up: the ball, and the direction of the aim.
+    private var gridAxis: (origin: Vec2, dir: Vec2)?
+    private var gridGeneration = 0
+    /// Course select's aerial: no grid to build (it's hidden there).
+    private var buildingOverview = false
+    private var aimPos = Vec2.zero
     private var gridFlows = false
 
     private var zoneNode: SCNNode?
@@ -187,13 +195,16 @@ final class SceneKitGreen: GreenRenderer {
         flagNode.addChildNode(flag)
         scene.rootNode.addChildNode(flagNode)
 
-        // Aim marker: a small white disc with a ring, like a sim's aim point.
-        let aimDisc = SCNNode(geometry: SCNTube(innerRadius: 0.035, outerRadius: 0.05, height: 0.002))
-        aimDisc.geometry!.firstMaterial = Self.unlit(NSColor(white: 1, alpha: 0.9))
-        aimNode.addChildNode(aimDisc)
-        let aimDot = SCNNode(geometry: SCNCylinder(radius: 0.012, height: 0.002))
-        aimDot.geometry!.firstMaterial = Self.unlit(NSColor(white: 1, alpha: 0.9))
-        aimNode.addChildNode(aimDot)
+        // Aim marker (owner, after build 45, like GSPro): a thin white pole stuck in the green at
+        // the aim point, as tall as the flagstick; the TV's distance card sits on top of it. No
+        // line from the ball and no circle on the green.
+        let pole = SCNNode(geometry: SCNCylinder(radius: 0.008, height: CGFloat(Self.aimPoleM)))
+        pole.geometry!.firstMaterial = Self.unlit(NSColor(white: 1, alpha: 0.95))
+        pole.position = SCNVector3(0, CGFloat(Self.aimPoleM / 2), 0)
+        aimNode.addChildNode(pole)
+        let foot = SCNNode(geometry: SCNCylinder(radius: 0.02, height: 0.004))
+        foot.geometry!.firstMaterial = Self.unlit(NSColor(white: 1, alpha: 0.95))
+        aimNode.addChildNode(foot)
         scene.rootNode.addChildNode(aimNode)
     }
 
@@ -217,10 +228,8 @@ final class SceneKitGreen: GreenRenderer {
         let around = Surroundings.build(green: g, baseHeight: t.baseHeight - 0.02, groundHeight: t.groundHeight)
         scene.rootNode.addChildNode(around)
         surroundings = around
-        let grid = buildSlopeGrid(g)
-        grid.isHidden = !slopeGridVisible
-        scene.rootNode.addChildNode(grid)
-        gridNode = grid
+        gridNode = nil
+        gridAxis = nil
         updateRenderLoop()
     }
 
@@ -242,7 +251,8 @@ final class SceneKitGreen: GreenRenderer {
         orient(cupNode, at: c)
         flagNode.position = pos(c)
         buildZoneRing()
-        setAim(aim)
+        showAim(aim)
+        squareGrid()
         if animatesCamera && !newGreen {
             // Glide behind the new lie, like a sim walking the golfer to the ball.
             SCNTransaction.begin()
@@ -265,19 +275,43 @@ final class SceneKitGreen: GreenRenderer {
     }
 
     func setAim(_ aim: Vec2) {
-        aimNode.position = pos(aim, 0.002)
-        orient(aimNode, at: aim)
-        aimNode.isHidden = (aim - cupPos).length < 0.005
+        showAim(aim)
+        // The grid squares up to the new aim line once the golfer stops nudging (rebuilding it on
+        // every step would cost the slow Mac frames).
+        gridGeneration += 1
+        let gen = gridGeneration
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            guard let self, self.gridGeneration == gen else { return }
+            self.squareGrid()
+        }
+    }
+
+    private func showAim(_ aim: Vec2) {
+        aimPos = aim
+        aimNode.position = pos(aim)
+        // Straight up, not tilted with the slope: it's a pole.
+        aimNode.isHidden = overview || (aim - cupPos).length < 0.005
         aimLine?.removeFromParentNode()
-        let d = aim - ballPos
-        let len = d.length
-        guard len > 0.2 else { aimLine = nil; return }
-        let u = d / len
-        var pts: [Vec2] = []
-        var s = 0.12
-        while s < len - 0.06 { pts.append(ballPos + u * s); s += 0.1 }
-        aimLine = ribbon(pts, width: 0.008, color: NSColor(white: 1, alpha: 0.45), lift: 0.003)
-        scene.rootNode.addChildNode(aimLine!)
+        aimLine = nil
+        scnView.setNeedsDisplay(scnView.bounds)
+    }
+
+    /// Rebuilds the slope grid squared to the line from the ball to the aim (GSPro style).
+    private func squareGrid() {
+        guard let g = green, !buildingOverview else { return }
+        let d = aimPos - ballPos
+        let toCup = cupPos - ballPos
+        let dir: Vec2 = d.length > 0.05 ? d.normalized : (toCup.length > 0.05 ? toCup.normalized : Vec2(1, 0))
+        if let a = gridAxis, (a.origin - ballPos).length < 0.005, abs(a.dir.x * dir.y - a.dir.y * dir.x) < 0.0005, a.dir.dot(dir) > 0,
+           gridNode != nil { return }
+        gridAxis = (ballPos, dir)
+        gridNode?.removeFromParentNode()
+        let grid = buildSlopeGrid(g, origin: ballPos, along: dir)
+        grid.isHidden = !slopeGridVisible || overview
+        scene.rootNode.addChildNode(grid)
+        gridNode = grid
+        updateRenderLoop()
         scnView.setNeedsDisplay(scnView.bounds)
     }
 
@@ -389,7 +423,9 @@ final class SceneKitGreen: GreenRenderer {
     func showOverview(ball b: Vec2, cup c: Vec2) {
         let glide = animatesCamera
         animatesCamera = false
+        buildingOverview = true
         place(ball: b, cup: c, aim: c)
+        buildingOverview = false
         animatesCamera = glide
         overview = true
         gridNode?.isHidden = true
@@ -420,8 +456,12 @@ final class SceneKitGreen: GreenRenderer {
     /// for the SwiftUI markers. Worked out from the camera directly (no render needed), with the
     /// camera's 40° vertical field of view and the given width / height.
     func screenPoint(of p: Vec2, aspect: Double) -> CGPoint? {
+        screenPoint(of: p, heightM: Ball.radiusM, aspect: aspect)
+    }
+
+    func screenPoint(of p: Vec2, heightM: Double, aspect: Double) -> CGPoint? {
         guard cameraPlaced else { return nil }
-        let world = SIMD3<Double>(-p.y, hAt(p) + Ball.radiusM, -p.x)
+        let world = SIMD3<Double>(-p.y, hAt(p) + heightM, -p.x)
         let f = simd_normalize(overviewTarget - overviewEye)
         let r = simd_normalize(simd_cross(f, SIMD3<Double>(0, 1, 0)))
         let up = simd_cross(r, f)
@@ -540,10 +580,16 @@ final class SceneKitGreen: GreenRenderer {
     /// The slope grid: white lines every 1 m draped on the green, and in each square a dash
     /// pointing straight downhill, longer and warmer the steeper it is, its pattern flowing
     /// downhill. Sized to read from 8 ft on a TV (build 36's 8 mm lines vanished past a few feet).
-    private func buildSlopeGrid(_ g: Green) -> SCNNode {
+    private func buildSlopeGrid(_ g: Green, origin: Vec2, along u: Vec2) -> SCNNode {
         let root = SCNNode()
+        // Grid coordinates: a along the aim line from the ball, b across it (left +).
+        let n = Vec2(-u.y, u.x)
+        func world(_ q: Vec2) -> Vec2 { origin + u * q.x + n * q.y }
         var lo = Vec2(.infinity, .infinity), hi = Vec2(-.infinity, -.infinity)
-        for p in g.outline { lo = Vec2(min(lo.x, p.x), min(lo.y, p.y)); hi = Vec2(max(hi.x, p.x), max(hi.y, p.y)) }
+        for p in g.outline {
+            let q = Vec2((p - origin).dot(u), (p - origin).dot(n))
+            lo = Vec2(min(lo.x, q.x), min(lo.y, q.y)); hi = Vec2(max(hi.x, q.x), max(hi.y, q.y))
+        }
         // Steepness buckets: slope upper bounds and colors (SPEC.md "Look on the TV").
         let buckets: [(Double, NSColor)] = [(0.01, NSColor(calibratedRed: 0.25, green: 0.6, blue: 1, alpha: 1)),
                                             (0.02, NSColor(calibratedRed: 0.3, green: 0.95, blue: 0.95, alpha: 1)),
@@ -556,7 +602,7 @@ final class SceneKitGreen: GreenRenderer {
         while y <= hi.y {
             var x = lo.x.rounded(.down) + 0.5
             while x <= hi.x {
-                let p = Vec2(x, y)
+                let p = world(Vec2(x, y))
                 if g.insetDistance(p) > 0.3 {
                     let grad = g.gradient(at: p)
                     let sl = grad.length
@@ -616,7 +662,7 @@ final class SceneKitGreen: GreenRenderer {
             var seg: [Vec2] = []
             var t = t0
             while t <= t1 {
-                let p = point(t)
+                let p = world(point(t))
                 if g.contains(p) { seg.append(p) } else { if seg.count > 1 { lines.append(seg) }; seg = [] }
                 t += 0.2
             }

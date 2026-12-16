@@ -111,6 +111,7 @@ The owner wants the putting view to work like the putting screens in commercial 
 - Hole out in as few strokes as possible. Scorecard vs. "par 2" per hole.
 - After a putt stops, the next putt starts from where the ball stopped, with the aim reset toward the cup.
 - Green reading aids: the slope grid (see Look on the TV), toggleable. Off = honest practice.
+- **Build 47 (Dec 16 2026):** the aim marker is a pole at the aim point carrying the distance card (no aim line or ring, flag stays in the cup); the slope grid is squared to the ball → aim line and turns with the aim; the round's stimp is set on course select (−/+); Statistics adds putts made, distance made, longest make.
 - **Owner, Dec 16 2026 (next build):**
   - **Goal is fewest putts and as few 3-putts as possible.** Keep par, but realistic for a mid-high handicapper: par 2, and par 3 when the first putt is 50 ft or longer. First putts range up to about 70 ft so long lags come up.
   - **Gimme circle:** a ring around the cup, radius set from 1 to 10 ft (0 = off). A putt that stops inside it is holed with one more stroke, as if the putt were picked up.

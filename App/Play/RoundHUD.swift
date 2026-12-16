@@ -340,11 +340,12 @@ struct RoundHUD: View {
         .background(Capsule().fill(Color.black.opacity(0.35)))
     }
 
-    /// The distance over the pin, like the reference's yardage marker.
+    /// The distance card on top of the aim pole (over the flag until the aim moves), like GSPro's.
     @ViewBuilder private func pinMarker(_ size: CGSize, _ k: CGFloat) -> some View {
-        if let p = m.pinPoint, p.x > 0.05, p.x < 0.95, p.y > 0.12, p.y < 0.98 {
+        if let p = m.pinPoint, p.x > 0.05, p.x < 0.95, p.y > 0.08, p.y < 0.98 {
+            // p is the top of the aim pole: the card's pointer sits on it.
             let x: CGFloat = p.x * size.width
-            let y: CGFloat = p.y * size.height - 150 * k
+            let y: CGFloat = p.y * size.height - 58 * k
             let inches: Double = Units.inches(fromMeters: m.riseM)
             VStack(spacing: 0) {
                 VStack(spacing: 2 * k) {

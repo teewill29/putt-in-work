@@ -83,7 +83,11 @@ extension PlayController {
         CourseSelectActions(pickCourse: { [weak self] i in self?.selectCourse(i) },
                             hole: { [weak self] left in self?.arrow(left: left) },
                             start: { [weak self] in self?.startRound() },
-                            menu: { [weak self] in self?.openMenu() })
+                            menu: { [weak self] in self?.openMenu() },
+                            stimp: { [weak self] d in
+                                guard let self else { return }
+                                self.setStimp(self.stimpFt + d)
+                            })
     }
 }
 

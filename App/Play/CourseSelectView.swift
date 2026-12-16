@@ -70,6 +70,8 @@ struct CourseSelectActions {
     var hole: (_ left: Bool) -> Void
     var start: () -> Void
     var menu: () -> Void
+    /// Green speed for the round, ± feet on the stimpmeter.
+    var stimp: (Double) -> Void
 }
 
 /// Course select on the TV, after the owner's reference: aerial of the hole, dark glass cards
@@ -146,8 +148,12 @@ struct CourseSelectView: View {
                 .font(TVFont.make(28 * k, .semibold))
             chip(model.gimmeFt > 0 ? String(format: "Gimme inside %g ft", model.gimmeFt) : "No gimmes",
                  fill: Self.lime.opacity(0.18), text: Self.lime, k)
-            HStack(alignment: .firstTextBaseline, spacing: 10 * k) {
+            HStack(alignment: .center, spacing: 14 * k) {
+                roundButton("minus", k).tvTap(act { $0.stimp(-0.5) })
                 Text(String(format: "%g", model.stimpFt)).font(TVFont.make(72 * k, .semibold))
+                    .monospacedDigit()
+                    .frame(minWidth: 110 * k)
+                roundButton("plus", k).tvTap(act { $0.stimp(0.5) })
                 Text("on the stimpmeter").font(TVFont.make(26 * k, .medium)).opacity(0.8)
             }
             HStack(spacing: 14 * k) {

@@ -206,6 +206,7 @@ final class PlayController: ObservableObject {
         r.aimPoint = g
         round = r
         rend.setAim(g)
+        updateAimMarker()
     }
 
     func closeTV() {
@@ -370,7 +371,8 @@ final class PlayController: ObservableObject {
     }
 
     var canChangeTarget: Bool { modeChoice == .fixed }
-    var canChangeStimp: Bool { !modeChoice.isRound }
+    /// Rounds: set on course select, before the round starts (owner: 8 to 13 and anything between).
+    var canChangeStimp: Bool { !modeChoice.isRound || selecting }
 
     func changeStimp(by d: Double) { setStimp(stimpFt + d) }
 
@@ -407,6 +409,7 @@ final class PlayController: ObservableObject {
             r.moveAim(leftByM: (left ? 1 : -1) * Cup.radiusM)
             round = r
             renderer?.setAim(r.aimPoint)
+            updateAimMarker()
         } else {
             changeStimp(by: left ? -0.5 : 0.5)
         }
@@ -423,6 +426,7 @@ final class PlayController: ObservableObject {
         r.resetAim()
         round = r
         renderer?.setAim(r.aimPoint)
+        updateAimMarker()
     }
 
     func newSession() {
@@ -711,7 +715,7 @@ final class PlayController: ObservableObject {
             rend.zoneRadiusM = r.gimmeM > 0 ? r.gimmeM : nil
             rend.load(green: r.green, id: "course-\(r.course.name)-\(r.course.seed)-\(r.holeIndex)")
             rend.place(ball: r.ball, cup: r.cup, aim: r.aimPoint)
-            pinPoint = rend.screenPoint(of: r.cup, aspect: viewAspect)
+            updateAimMarker()
             let map = SlopeMap.make(green: r.green, ball: r.ball, cup: r.cup)
             slopeMap = map
             slopeImage = SlopeMapImage.make(map)
@@ -722,6 +726,12 @@ final class PlayController: ObservableObject {
             rend.zoneRadiusM = drill.climbRung != nil ? DistanceDrill.climbZoneM(forDistanceM: drill.currentTargetM) : nil
             rend.place(ball: .zero, cup: cup, aim: cup)
         }
+    }
+
+    /// The distance card rides the top of the aim pole: it moves with the aim (GSPro style).
+    private func updateAimMarker() {
+        guard modeChoice.isRound, let r = round, let rend = renderer else { pinPoint = nil; return }
+        pinPoint = rend.screenPoint(of: r.holeDone ? r.cup : r.aimPoint, heightM: SceneKitGreen.aimPoleM, aspect: viewAspect)
     }
 
     private var viewAspect: Double {
