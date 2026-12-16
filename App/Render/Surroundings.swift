@@ -29,13 +29,16 @@ enum Surroundings {
             let dir = Vec2(cos(a), sin(a))
             let far = center + dir * 40
             let edge = g.nearestEdgePoint(to: far).point
-            let r = uniform(0.8, 1.1)
-            let c = edge + dir * (1.7 + r)
-            // Keep it on the drawn ground and clear of the green all round.
-            guard c.x - 1.6 * r > lo.x, c.x + 1.6 * r < hi.x, c.y - 1.6 * r > lo.y, c.y + 1.6 * r < hi.y,
-                  g.nearestEdgePoint(to: c).distanceM > 1.5 + 1.3 * r else { continue }
+            let r: Double = uniform(0.65, 0.9)
+            let c: Vec2 = edge + dir * (1.55 + 1.3 * r)
+            // Keep it on the drawn ground (4 m around the green; build 43's check was too strict
+            // and no bunker ever fit) and clear of the out-of-bounds line all round.
+            let along = Vec2(-dir.y, dir.x)
+            let reach: [Vec2] = [c + along * (2.2 * r), c - along * (2.2 * r), c + dir * (1.3 * r), c - dir * (1.3 * r)]
+            let inside = reach.allSatisfy { $0.x > lo.x + 0.2 && $0.x < hi.x - 0.2 && $0.y > lo.y + 0.2 && $0.y < hi.y - 0.2 }
+            guard inside, g.nearestEdgePoint(to: c).distanceM > 1.45 + 1.2 * r else { continue }
             angles.append(a)
-            root.addChildNode(bunker(center: c, radiusM: r, along: Vec2(-dir.y, dir.x), seed: rng.next(), groundHeight: groundHeight))
+            root.addChildNode(bunker(center: c, radiusM: r, along: along, seed: rng.next(), groundHeight: groundHeight))
         }
 
         // Trees: a loose ring well outside the drawn ground.
@@ -92,9 +95,10 @@ enum Surroundings {
             }
             trees.addChildNode(tree)
         }
-        let flat = trees.flattenedClone()
-        flat.castsShadow = false
-        root.addChildNode(flat)
+        // Not flattened: build 43's flattenedClone() dropped each tree's position and stacked
+        // every tree on the green's origin (a trunk in front of the camera on the drill).
+        trees.enumerateHierarchy { n, _ in n.castsShadow = false }
+        root.addChildNode(trees)
         return root
     }
 
