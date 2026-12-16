@@ -314,6 +314,40 @@ final class BallTrackerTests: XCTestCase {
         XCTAssertEqual(mean(seen) / mean(unseen), 1, accuracy: 0.15)
     }
 
+    /// Build 52, the owner's firm-putt session. Above about 7 mph the ball skidded through the
+    /// whole ~1 m in view (single deceleration 3.3–5.8 m/s²), and on others the view ended right
+    /// after the skid, leaving a "roll" at 1–3 m/s². Build 52 read those as the roll and traced it
+    /// back to the address at launch speed: roll-out about 1.4× too fast, distance about 2× too
+    /// far (shot 6, 7.9 mph: 52 ft at stimp 10 vs 24 ft for shot 15 at the same launch speed).
+    /// Every putt, seen rolling or not, must now roll out at the same fraction of launch speed.
+    func testFirmPuttsRollOutLikeTheRest() throws {
+        let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("fixtures/real-shots/2026-12-16-build52")
+        let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        var rolled: [Double] = [], skidOnly: [Double] = []
+        for f in files {
+            let b = try ShotBundle.decode(Data(contentsOf: f))
+            let label = f.lastPathComponent
+            guard case .success(let m) = b.refit() else { XCTFail("\(label) rejected"); continue }
+            let ratio = m.speedMps / m.rollOutSpeedMps
+            let stimp10Ft = m.rollOutSpeedMps * m.rollOutSpeedMps / (2 * 0.549) / 0.3048
+            print(String(format: "build52 %@: launch %.2f mph, roll-out %.3f m/s, ratio %.3f, roll decel %@, skid %.3f s at %.2f, %.1f ft at stimp 10",
+                         label, m.speedMps * 2.236936, m.rollOutSpeedMps, ratio, m.decelMps2.map { String(format: "%.2f", $0) } ?? "-",
+                         m.skidSec ?? -1, m.skidDecelMps2 ?? -1, stimp10Ft))
+            XCTAssertEqual(ratio, 1.33, accuracy: 0.07, label)
+            XCTAssertGreaterThan(m.skidSec ?? 0, 0.05, label)
+            if m.decelMps2 == nil { skidOnly.append(ratio) } else { rolled.append(ratio) }
+        }
+        XCTAssertGreaterThanOrEqual(skidOnly.count, 20)
+        XCTAssertGreaterThanOrEqual(rolled.count, 6)
+        let mean = { (x: [Double]) in x.reduce(0, +) / Double(max(x.count, 1)) }
+        print(String(format: "build52: launch/roll-out %.3f where the roll was seen (%d), %.3f skidding throughout (%d)",
+                     mean(rolled), rolled.count, mean(skidOnly), skidOnly.count))
+        XCTAssertEqual(mean(skidOnly) / mean(rolled), 1, accuracy: 0.04)
+    }
+
     /// The owner's real putts from build 30: hard ones were rejected ("timing uneven") because
     /// one parabola can't follow a skid. They must fit now, tightly.
     func testRealPuttsFit() throws {
