@@ -24,7 +24,9 @@ struct TVHUD: View {
         } else if let h = play.roundHUD {
             ZStack {
                 RoundHUD(m: h, actions: play.roundHUDActions)
-                if let c = play.scorecardScreen { ScorecardView(s: c, actions: play.scorecardActions) }
+                if let c = play.scorecardScreen {
+                    ScorecardView(s: c, actions: play.scorecardActions).transition(.opacity)
+                }
             }
         } else {
             playHUD

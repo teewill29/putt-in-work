@@ -87,6 +87,7 @@ struct RoundHUD: View {
                         banner(n, Color(red: 1, green: 0.45, blue: 0.4), k)
                     } else if m.showHeadline {
                         banner(m.lastHeadline, m.lastColor, k)
+                            .transition(.opacity)
                     }
                     Spacer()
                     statusChip(k)

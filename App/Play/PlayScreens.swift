@@ -20,7 +20,7 @@ extension PlayController {
     var roundHUD: RoundHUDModel? {
         guard modeChoice.isRound, !selecting, !menuOpen, let r = round else { return nil }
         return RoundHUDModel.make(round: r, map: slopeMap, image: slopeImage, pinPoint: pinPoint, rolling: rolling,
-                                  lastHeadline: lastGreenHeadline, showHeadline: lastGreenPutt != nil && !rolling && !r.holeDone,
+                                  lastHeadline: lastGreenHeadline, showHeadline: lastGreenPutt != nil && !lastGreenHeadline.isEmpty && !rolling && !r.holeDone,
                                   status: statusText, statusColor: statusColor, notice: rejection ?? preparing,
                                   gridOn: gridVisible, soundOn: soundOn)
     }

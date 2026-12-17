@@ -574,7 +574,12 @@ final class PlayController: ObservableObject {
 
     private func nextRoundHole() {
         guard let r0 = round, preparing == nil else { return }
-        scorecardOpen = false
+        // The scorecard and the finished hole's result banner fade out together as the next
+        // green comes in (build 59 left "Double bogey" up over the next hole).
+        withAnimation(.easeOut(duration: 0.6)) {
+            scorecardOpen = false
+            lastGreenHeadline = ""
+        }
         statsTab = false
         preparing = "Next green…"
         Task { [weak self] in
