@@ -369,15 +369,19 @@ public struct Dartboard: Sendable, Equatable {
     }
 
     public var center: Vec2
-    public var radiusM = Units.meters(fromFeet: 3)
-    /// Ring edges as distances from the center.
+    /// Owner, Dec 17 2026: a fixed layout, bull at 20 ft and the board 20 ft across, so it runs
+    /// from 10 to 30 ft. Proportions of a real board except the treble and double bands: scaled
+    /// they'd be 6 in wide, so they're 1 ft wide here to give a putt a fair chance of stopping in one.
+    public static let centerFt = 20.0
+    public var radiusM = Units.meters(fromFeet: 10)
+    /// Ring edges as distances from the center. The bull is the cup (a ball resting over its edge counts).
     public var bullM = Units.meters(fromInches: 3)
-    public var outerBullM = Units.meters(fromInches: 7)
-    public var trebleInnerM = Units.meters(fromInches: 19)
-    public var trebleOuterM = Units.meters(fromInches: 23)
-    public var doubleInnerM = Units.meters(fromInches: 32)
+    public var outerBullM = Units.meters(fromFeet: 1)
+    public var trebleInnerM = Units.meters(fromFeet: 5.5)
+    public var trebleOuterM = Units.meters(fromFeet: 6.5)
+    public var doubleInnerM = Units.meters(fromFeet: 9)
 
-    public init(centerFt: Double = GameDistance.defaultFt) {
+    public init(centerFt: Double = Dartboard.centerFt) {
         center = Vec2(Units.meters(fromFeet: centerFt), 0)
     }
 
@@ -448,7 +452,7 @@ public struct DartsGame: Sendable {
     public private(set) var rounds: [Int]
     public var isOver: Bool { winner != nil }
 
-    public init(players: Int, start: Int = 301, doubleOut: Bool = false, boardFt: Double = GameDistance.defaultFt) {
+    public init(players: Int, start: Int = 301, doubleOut: Bool = false, boardFt: Double = Dartboard.centerFt) {
         playerCount = min(Self.maxPlayers, max(1, players))
         self.start = start
         self.doubleOut = doubleOut

@@ -189,23 +189,27 @@ final class CupPongTests: XCTestCase {
 
 final class DartsTests: XCTestCase {
     func testBoardSegments() {
-        let b = Dartboard(centerFt: 10)
+        let b = Dartboard()
         XCTAssertEqual(b.segment(at: b.center, holed: true), .bull)
         XCTAssertEqual(b.segment(at: b.center + Vec2(Units.meters(fromInches: 2), 0)), .bull)
         XCTAssertEqual(b.segment(at: b.center + Vec2(Units.meters(fromInches: 5), 0)), .outerBull)
         // Straight beyond the center is the 20; to the golfer's right the 6, left the 11, short the 3.
-        XCTAssertEqual(b.segment(at: b.spot(20, ring: Units.meters(fromInches: 12))), .single(20))
-        XCTAssertEqual(b.segment(at: b.center + Vec2(Units.meters(fromInches: 12), 0)), .single(20))
-        XCTAssertEqual(b.segment(at: b.center + Vec2(0, Units.meters(fromInches: -12))), .single(6))
-        XCTAssertEqual(b.segment(at: b.center + Vec2(0, Units.meters(fromInches: 12))), .single(11))
-        XCTAssertEqual(b.segment(at: b.center + Vec2(Units.meters(fromInches: -12), 0)), .single(3))
-        XCTAssertEqual(b.segment(at: b.spot(20, ring: Units.meters(fromInches: 21))), .treble(20))
-        XCTAssertEqual(b.segment(at: b.spot(19, ring: Units.meters(fromInches: 34))), .double(19))
-        XCTAssertEqual(b.segment(at: b.spot(1, ring: Units.meters(fromInches: 37))), .miss)
+        XCTAssertEqual(b.segment(at: b.spot(20, ring: Units.meters(fromInches: 36))), .single(20))
+        XCTAssertEqual(b.segment(at: b.center + Vec2(Units.meters(fromInches: 36), 0)), .single(20))
+        XCTAssertEqual(b.segment(at: b.center + Vec2(0, Units.meters(fromInches: -36))), .single(6))
+        XCTAssertEqual(b.segment(at: b.center + Vec2(0, Units.meters(fromInches: 36))), .single(11))
+        XCTAssertEqual(b.segment(at: b.center + Vec2(Units.meters(fromInches: -36), 0)), .single(3))
+        XCTAssertEqual(b.segment(at: b.spot(20, ring: Units.meters(fromInches: 72))), .treble(20))
+        XCTAssertEqual(b.segment(at: b.spot(19, ring: Units.meters(fromInches: 114))), .double(19))
+        XCTAssertEqual(b.segment(at: b.spot(1, ring: Units.meters(fromInches: 125))), .miss)
         // Every wedge's spot maps back to its own number.
         for n in Dartboard.numbers {
-            XCTAssertEqual(b.segment(at: b.spot(n, ring: Units.meters(fromInches: 12))), .single(n))
+            XCTAssertEqual(b.segment(at: b.spot(n, ring: Units.meters(fromInches: 36))), .single(n))
         }
+        // Bull at 20 ft, board from 10 to 30 ft.
+        XCTAssertEqual(Units.feet(fromMeters: b.center.x), 20, accuracy: 1e-9)
+        XCTAssertEqual(b.segment(at: Vec2(Units.meters(fromFeet: 10.1), 0)), .double(3))
+        XCTAssertEqual(b.segment(at: Vec2(Units.meters(fromFeet: 9.9), 0)), .miss)
         XCTAssertEqual(Dartboard.Segment.treble(20).points, 60)
         XCTAssertEqual(Dartboard.Segment.double(16).points, 32)
     }
@@ -215,29 +219,29 @@ final class DartsTests: XCTestCase {
         let b = g.board
         func at(_ n: Int, _ inches: Double) -> Vec2 { b.spot(n, ring: Units.meters(fromInches: inches)) }
         // Player 0: T20 T20 T20 = 180 → 121.
-        for _ in 0..<3 { g.play(restingAt: at(20, 21), holed: false) }
+        for _ in 0..<3 { g.play(restingAt: at(20, 72), holed: false) }
         XCTAssertEqual(g.scores, [121, 301])
         XCTAssertEqual(g.turn, 1)
         // Player 1: miss, 5, bull.
         g.play(restingAt: Vec2(0.5, 0), holed: false)
-        g.play(restingAt: at(5, 12), holed: false)
+        g.play(restingAt: at(5, 36), holed: false)
         g.play(restingAt: b.center, holed: true)
         XCTAssertEqual(g.scores, [121, 246])
         // Player 0: T20 (61), T20 (1), then a 5 would go below zero: bust, back to 121.
-        g.play(restingAt: at(20, 21), holed: false)
+        g.play(restingAt: at(20, 72), holed: false)
         XCTAssertEqual(g.scores[0], 61)
-        g.play(restingAt: at(20, 21), holed: false)
+        g.play(restingAt: at(20, 72), holed: false)
         XCTAssertEqual(g.scores[0], 1)
-        let t = g.play(restingAt: at(5, 12), holed: false)
+        let t = g.play(restingAt: at(5, 36), holed: false)
         XCTAssertEqual(t?.bust, true)
         XCTAssertEqual(g.scores[0], 121)
         XCTAssertEqual(g.turn, 1)
         for _ in 0..<3 { g.play(restingAt: Vec2(0.5, 0), holed: false) }
         // Player 0 finishes 121: T20, T19 (57) → 4, D2.
-        g.play(restingAt: at(20, 21), holed: false)
-        g.play(restingAt: at(19, 21), holed: false)
+        g.play(restingAt: at(20, 72), holed: false)
+        g.play(restingAt: at(19, 72), holed: false)
         XCTAssertEqual(g.scores[0], 4)
-        g.play(restingAt: at(2, 34), holed: false)
+        g.play(restingAt: at(2, 114), holed: false)
         XCTAssertEqual(g.winner, 0)
         XCTAssertTrue(g.isOver)
         XCTAssertNil(g.play(restingAt: b.center, holed: true))
@@ -247,21 +251,21 @@ final class DartsTests: XCTestCase {
         var g = DartsGame(players: 1, start: 301, doubleOut: true)
         let b = g.board
         func at(_ n: Int, _ inches: Double) -> Vec2 { b.spot(n, ring: Units.meters(fromInches: inches)) }
-        for _ in 0..<3 { g.play(restingAt: at(20, 21), holed: false) }  // 121
-        g.play(restingAt: at(20, 21), holed: false)  // 61
-        let one = g.play(restingAt: at(20, 21), holed: false)  // 1 can't be finished on a double: bust
+        for _ in 0..<3 { g.play(restingAt: at(20, 72), holed: false) }  // 121
+        g.play(restingAt: at(20, 72), holed: false)  // 61
+        let one = g.play(restingAt: at(20, 72), holed: false)  // 1 can't be finished on a double: bust
         XCTAssertEqual(one?.bust, true)
         XCTAssertEqual(g.scores[0], 121)
-        g.play(restingAt: at(20, 21), holed: false)  // 61
-        g.play(restingAt: at(20, 12), holed: false)  // 41
-        g.play(restingAt: at(1, 12), holed: false)  // 40
+        g.play(restingAt: at(20, 72), holed: false)  // 61
+        g.play(restingAt: at(20, 36), holed: false)  // 41
+        g.play(restingAt: at(1, 36), holed: false)  // 40
         XCTAssertEqual(g.scores[0], 40)
         // A single 20 then a single 20 would reach zero without a double: bust.
-        g.play(restingAt: at(20, 12), holed: false)  // 20
-        let t = g.play(restingAt: at(20, 12), holed: false)
+        g.play(restingAt: at(20, 36), holed: false)  // 20
+        let t = g.play(restingAt: at(20, 36), holed: false)
         XCTAssertEqual(t?.bust, true)
         XCTAssertEqual(g.scores[0], 40)
-        g.play(restingAt: at(20, 34), holed: false)  // D20
+        g.play(restingAt: at(20, 114), holed: false)  // D20
         XCTAssertEqual(g.winner, 0)
     }
 
