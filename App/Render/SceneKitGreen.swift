@@ -23,6 +23,7 @@ final class SceneKitGreen: GreenRenderer {
     private let ballSpin = SCNNode()   // rolling rotation
     private let cupNode = SCNNode()
     private let flagNode = SCNNode()
+    private var flagWind = SCNNode()
     private let aimNode = SCNNode()
     private var terrain: SCNNode?
     private var gridNode: SCNNode?
@@ -249,27 +250,11 @@ final class SceneKitGreen: GreenRenderer {
         cupNode.addChildNode(decal)
         scene.rootNode.addChildNode(cupNode)
 
-        // Flagstick 7 ft, flag.
-        let stickH = 2.13
-        let stick = SCNNode(geometry: SCNCylinder(radius: 0.0063, height: CGFloat(stickH)))
-        stick.geometry!.firstMaterial = Self.pbr(NSColor(calibratedRed: 0.97, green: 0.85, blue: 0.18, alpha: 1), rough: 0.4)
-        stick.position = SCNVector3(0, CGFloat(stickH / 2), 0)
-        stick.castsShadow = true
-        flagNode.addChildNode(stick)
-        let flag = SCNNode(geometry: SCNPlane(width: 0.5, height: 0.34))
-        // Unlit red: the flag must read as red from 8 ft whatever the light (it showed black on
-        // the owner's TV in build 38).
-        let flagM = SCNMaterial()
-        flagM.lightingModel = .constant
-        flagM.diffuse.contents = NSColor(calibratedRed: 0.86, green: 0.07, blue: 0.08, alpha: 1)
-        flagM.isDoubleSided = true
-        flag.geometry!.firstMaterial = flagM
-        flag.pivot = SCNMatrix4MakeTranslation(0.25, 0, 0)
-        flag.position = SCNVector3(0, CGFloat(stickH - 0.19), 0)
-        flag.castsShadow = true
-        flag.runAction(.repeatForever(.sequence([.rotateTo(x: 0, y: 0.5, z: 0, duration: 1.6, usesShortestUnitArc: true),
-                                                 .rotateTo(x: 0, y: 0.15, z: 0, duration: 1.9, usesShortestUnitArc: true)])))
-        flagNode.addChildNode(flag)
+        // Flagstick 7 ft: wooden stick, brass ferrules, a yellow-over-black pennant waving in the
+        // green's breeze (Flagstick.swift).
+        let stick = Flagstick.build()
+        flagNode.addChildNode(stick.root)
+        flagWind = stick.wind
         scene.rootNode.addChildNode(flagNode)
 
         // Aim marker (owner, after build 45, like GSPro): a thin white pole stuck in the green at
@@ -316,6 +301,7 @@ final class SceneKitGreen: GreenRenderer {
         newGreen = true
         cameraPlaced = false
         if Scenery.realistic { applyLook(Scenery.lookIndex(forGreenID: id, seed: g.seed)) }
+        flagWind.eulerAngles.y = CGFloat(Flagstick.windYaw(seed: g.seed))
         let t = buildTerrain(g)
         scene.rootNode.addChildNode(t.node)
         terrain = t.node
