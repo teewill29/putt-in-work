@@ -103,6 +103,10 @@ public enum ShotFit {
     /// about 0.5): a fitted "roll" deceleration above it is still the skid. Build 52's firm putts
     /// (above about 7 mph) skid through the whole ~1 m in view, at 3.3–5.8 m/s².
     public static let maxRollDecelMps2 = 1.0
+    /// Nor this softly: the owner's mat measures 0.21–0.36 m/s². A lower fitted roll is a short
+    /// stretch of roll at the edge of the view (build 61: 0.10–0.19 on five putts of 5.7–7.4 mph,
+    /// whose launch/roll-out ratio then came out 1–2 % high); the back-trace uses this instead.
+    public static let minRollDecelMps2 = 0.2
     /// Roll speed ÷ the skid parabola's speed at the address, on the owner's putts where both were
     /// seen: 0.65–0.72, mean 0.69 over 24 putts of 2.3–3.6 m/s (builds 30–59), a little under the
     /// 5/7 a ball launched without spin would give (the putter's loft adds a touch of backspin).
@@ -244,7 +248,7 @@ public enum ShotFit {
             // Roll seen too briefly to measure (the ball left the view soon after): the mat's
             // nominal rolling resistance carries it back, not the noisy fit.
             let sRoll = fit.position(fit.skidSec)
-            let aRoll = rollBelievable ? max(fit.a2, 0) : nominalDecelMps2
+            let aRoll = rollBelievable ? max(fit.a2, minRollDecelMps2) : nominalDecelMps2
             rollEquivalent = (vRoll * vRoll + 2 * aRoll * max(sRoll, 0)).squareRoot()
         } else if !fit.isLinear, !rollBelievable {
             // Skidding the whole time it was in view (firm putts, or the view ended early). The

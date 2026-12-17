@@ -326,17 +326,22 @@ final class BallTrackerTests: XCTestCase {
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("fixtures/real-shots")
         var files: [URL] = []
-        for sub in ["2026-12-16-build52", "2026-12-16-build59"] {
+        for sub in ["2026-12-16-build52", "2026-12-16-build59", "2026-12-16-build61"] {
             files += try FileManager.default.contentsOfDirectory(at: dir.appendingPathComponent(sub), includingPropertiesForKeys: nil)
                 .filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
         }
         var rolled: [Double] = [], skidOnly: [Double] = []
+        var rejected61 = 0
         for f in files {
             let b = try ShotBundle.decode(Data(contentsOf: f))
             let label = f.deletingLastPathComponent().lastPathComponent + "/" + f.lastPathComponent
             // Build 59 shot 4: 6 points over 21 cm, scattered (rejected in the app too).
             if label.hasSuffix("build59/shot-004.json") { continue }
-            guard case .success(let m) = b.refit() else { XCTFail("\(label) rejected"); continue }
+            guard case .success(let m) = b.refit() else {
+                // Build 61 (raised camera): four putts seen for 2–3 frames or not straight, rejected in the app too.
+                if label.hasPrefix("2026-12-16-build61") { rejected61 += 1 } else { XCTFail("\(label) rejected") }
+                continue
+            }
             let ratio = m.speedMps / m.rollOutSpeedMps
             let stimp10Ft = m.rollOutSpeedMps * m.rollOutSpeedMps / (2 * 0.549) / 0.3048
             print(String(format: "firm %@: launch %.2f mph, roll-out %.3f m/s, ratio %.3f, roll decel %@, skid %.3f s at %.2f, %.1f ft at stimp 10",
@@ -346,10 +351,11 @@ final class BallTrackerTests: XCTestCase {
             XCTAssertGreaterThan(m.skidSec ?? 0, 0.05, label)
             if m.decelMps2 == nil { skidOnly.append(ratio) } else { rolled.append(ratio) }
         }
+        XCTAssertLessThanOrEqual(rejected61, 4)
         XCTAssertGreaterThanOrEqual(skidOnly.count, 25)
-        XCTAssertGreaterThanOrEqual(rolled.count, 15)
+        XCTAssertGreaterThanOrEqual(rolled.count, 45)
         let mean = { (x: [Double]) in x.reduce(0, +) / Double(max(x.count, 1)) }
-        print(String(format: "builds 52 and 59: launch/roll-out %.3f where the roll was seen (%d), %.3f skidding throughout (%d)",
+        print(String(format: "builds 52, 59 and 61: launch/roll-out %.3f where the roll was seen (%d), %.3f skidding throughout (%d)",
                      mean(rolled), rolled.count, mean(skidOnly), skidOnly.count))
         XCTAssertEqual(mean(skidOnly) / mean(rolled), 1, accuracy: 0.04)
     }
