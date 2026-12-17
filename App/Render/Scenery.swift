@@ -88,15 +88,20 @@ enum Scenery {
         // Overcast (ambientCG DayEnvironmentHDRI043): soft sun, more sky light.
         Look(file: "pano-parkland", panorama: true, haze: (0.45, 0.50, 0.40), sun: (1, 1, 0.98), sunIntensity: 650,
              fill: (0.95, 0.97, 1), fillIntensity: 560),
+        // Golden hour in the bushveld (Poly Haven lenong_2): warm low sun, cool sky fill.
+        Look(file: "pano-sundown", panorama: true, haze: (0.54, 0.51, 0.42), sun: (1, 0.84, 0.64), sunIntensity: 950,
+             fill: (0.82, 0.88, 1), fillIntensity: 380),
     ]
 
-    /// Ridge: open hills, Hollow: a field with a stand of trees, Meadow: overcast parkland; other
+    /// Ridge: open hills, Hollow: a field with a stand of trees, Meadow: overcast parkland, Sundown:
+    /// golden-hour bushveld; other
     /// generated courses by their seed; the practice green, games and menus: the park.
     static func lookIndex(forGreenID id: String, seed: UInt64?) -> Int {
         let l = id.lowercased()
         if l.contains("ridge") { return 3 }
         if l.contains("hollow") { return 4 }
         if l.contains("meadow") { return 7 }
+        if l.contains("sundown") { return 8 }
         if l.hasPrefix("course-") { return Int((seed ?? 0) % UInt64(looks.count)) }
         return 6
     }
