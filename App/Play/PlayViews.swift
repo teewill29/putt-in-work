@@ -1,6 +1,114 @@
 import PuttCore
 import SwiftUI
 
+/// Quit a round or game (owner, build 79): asks first, since nothing from it is kept.
+struct QuitConfirmView: View {
+    let kind: PlayController.QuitKind
+    var quit: (() -> Void)?
+    var keep: (() -> Void)?
+
+    var body: some View {
+        GeometryReader { geo in
+            let k: CGFloat = max(0.45, geo.size.height / 1080)
+            ZStack {
+                Color.black.opacity(0.6)
+                VStack(spacing: 26 * k) {
+                    Text(kind == .round ? "Quit this round?" : "Quit this game?")
+                        .font(TVFont.make(72 * k, .heavy))
+                    Text(kind == .round ? "Nothing from it is saved: no score, no putts, no stats."
+                                        : "Nothing from it is saved: no result, no putts, no stats.")
+                        .font(TVFont.make(32 * k, .medium))
+                        .opacity(0.85)
+                    HStack(spacing: 24 * k) {
+                        Text("Keep playing")
+                            .font(TVFont.make(34 * k, .semibold))
+                            .padding(.horizontal, 40 * k).padding(.vertical, 18 * k)
+                            .background(Capsule().fill(Color.white.opacity(0.18)))
+                            .tvTap(keep)
+                        Text("Quit")
+                            .font(TVFont.make(34 * k, .semibold))
+                            .padding(.horizontal, 56 * k).padding(.vertical, 18 * k)
+                            .background(Capsule().fill(Color(red: 0.80, green: 0.18, blue: 0.16)))
+                            .tvTap(quit)
+                    }
+                    Text("Return = quit · Esc = keep playing")
+                        .font(TVFont.make(22 * k, .medium))
+                        .opacity(0.6)
+                }
+                .padding(.horizontal, 70 * k).padding(.vertical, 50 * k)
+                .background(RoundedRectangle(cornerRadius: 28 * k).fill(Color.black.opacity(0.82)))
+                .overlay(RoundedRectangle(cornerRadius: 28 * k).stroke(Color.white.opacity(0.16), lineWidth: 1.5 * k))
+            }
+            .foregroundColor(.white)
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+    }
+}
+
+/// The name box for adding or renaming a player on the TV (build 79), or the remove question.
+struct PlayerEditView: View {
+    @ObservedObject var play: PlayController
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            let k: CGFloat = max(0.45, geo.size.height / 1080)
+            let e = play.playerEdit ?? PlayerEdit()
+            let typing = e.removing == nil && !e.noticeOnly
+            ZStack {
+                Color.black.opacity(0.6)
+                VStack(alignment: .leading, spacing: 24 * k) {
+                    Text(e.noticeOnly ? "Players" : e.title).font(TVFont.make(60 * k, .heavy))
+                    if e.removing != nil {
+                        Text("Their saved rounds and putts stay on disk but leave the Stats screen.")
+                            .font(TVFont.make(28 * k, .medium)).opacity(0.85)
+                    } else if typing {
+                        TextField("Name", text: Binding(get: { play.playerEdit?.text ?? "" },
+                                                        set: { play.playerEdit?.text = $0 }))
+                            .textFieldStyle(.plain)
+                            .font(TVFont.make(56 * k, .semibold))
+                            .padding(.horizontal, 24 * k).padding(.vertical, 14 * k)
+                            .background(RoundedRectangle(cornerRadius: 14 * k).fill(Color.white.opacity(0.12)))
+                            .overlay(RoundedRectangle(cornerRadius: 14 * k).stroke(CourseSelectView.lime, lineWidth: 3 * k))
+                            .frame(width: 760 * k)
+                            .focused($focused)
+                            .onSubmit { play.commitPlayerEdit() }
+                            .tvClickArea()
+                    }
+                    if let err = e.error {
+                        Text(err).font(TVFont.make(28 * k, .semibold)).foregroundColor(Color(red: 1, green: 0.55, blue: 0.5))
+                    }
+                    HStack(spacing: 20 * k) {
+                        Spacer()
+                        if !e.noticeOnly {
+                        Text("Cancel")
+                            .font(TVFont.make(30 * k, .semibold))
+                            .padding(.horizontal, 36 * k).padding(.vertical, 16 * k)
+                            .background(Capsule().fill(Color.white.opacity(0.18)))
+                            .tvTap { play.cancelPlayerEdit() }
+                        }
+                        Text(e.noticeOnly ? "OK" : e.removing != nil ? "Remove" : e.renaming != nil ? "Save" : "Add")
+                            .font(TVFont.make(30 * k, .semibold))
+                            .foregroundColor(e.removing != nil ? .white : .black)
+                            .padding(.horizontal, 48 * k).padding(.vertical, 16 * k)
+                            .background(Capsule().fill(e.removing != nil ? Color(red: 0.80, green: 0.18, blue: 0.16) : CourseSelectView.lime))
+                            .tvTap { play.commitPlayerEdit() }
+                    }
+                    Text(typing ? "Type the name · Return = save · Esc = cancel" : "Return = yes · Esc = cancel")
+                        .font(TVFont.make(22 * k, .medium)).opacity(0.6)
+                }
+                .padding(.horizontal, 60 * k).padding(.vertical, 46 * k)
+                .frame(width: 900 * k, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 28 * k).fill(Color.black.opacity(0.85)))
+                .overlay(RoundedRectangle(cornerRadius: 28 * k).stroke(Color.white.opacity(0.16), lineWidth: 1.5 * k))
+            }
+            .foregroundColor(.white)
+            .frame(width: geo.size.width, height: geo.size.height)
+            .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { focused = true } }
+        }
+    }
+}
+
 /// Numbers over the green, sized for reading from 8 ft (CLAUDE.md rule 9).
 struct TVHUD: View {
     @ObservedObject var play: PlayController
@@ -9,6 +117,10 @@ struct TVHUD: View {
         ZStack {
             screen
             if let n = play.numbers { NumbersView(m: n, actions: play.numbersActions) }
+            if play.playerEdit != nil { PlayerEditView(play: play) }
+            if let q = play.quitConfirm {
+                QuitConfirmView(kind: q, quit: { play.confirmQuit() }, keep: { play.cancelQuit() })
+            }
         }
         .coordinateSpace(name: "tv")
         .onPreferenceChange(TVClickRects.self) { rects in

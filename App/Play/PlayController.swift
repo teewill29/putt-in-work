@@ -103,6 +103,14 @@ final class PlayController: ObservableObject {
     var roundRecordID = UUID()
     var roundStartedAt = Date()
     var roundPlayerID: UUID?
+    /// Where the round's putts start in its session file, so quitting can take them out.
+    var roundStore: SessionStore?
+    var roundPuttsFrom = 0
+    /// Quit asked, waiting for Return (quit, nothing saved) or Esc (keep playing).
+    enum QuitKind { case round, game }
+    @Published var quitConfirm: QuitKind?
+    /// Adding / renaming / removing a player on the TV.
+    @Published var playerEdit: PlayerEdit?
 
     /// Main menu: Play, Practice, Read, Stats, Setup.
     @Published var menuOpen = false
@@ -713,6 +721,8 @@ final class PlayController: ObservableObject {
             self.roundRecordID = UUID()
             self.roundStartedAt = Date()
             self.roundPlayerID = self.roster.currentID
+            self.roundStore = self.store
+            self.roundPuttsFrom = self.store.records.count
             self.showCurrent()
         }
     }
@@ -901,6 +911,76 @@ final class PlayController: ObservableObject {
         return size.height > 0 ? Double(size.width / size.height) : 16.0 / 9.0
     }
 
+    // MARK: Quit (owner, build 79): leave a round or game without finishing; nothing is saved
+
+    var canQuitRound: Bool { round.map { !$0.isFinished } ?? false }
+    var canQuitGame: Bool { game.map { !$0.isOver } ?? false }
+
+    /// Q, the toolbar's QUIT, or Q on the menu's Play / Games card: asks first.
+    func askQuit() {
+        guard !rolling, preparing == nil else { return }
+        if menuOpen {
+            if menuIndex == MenuItem.play.rawValue, canQuitRound { quitConfirm = .round }
+            if menuIndex == MenuItem.games.rawValue, canQuitGame { quitConfirm = .game }
+            return
+        }
+        if game != nil, !gameSetupOpen, canQuitGame { quitConfirm = .game; return }
+        if modeChoice.isRound, canQuitRound, !selecting { quitConfirm = .round }
+    }
+
+    func cancelQuit() { quitConfirm = nil }
+
+    func confirmQuit() {
+        guard let q = quitConfirm else { return }
+        quitConfirm = nil
+        switch q {
+        case .round: quitRound()
+        case .game: quitGame()
+        }
+    }
+
+    /// The round goes as if never played: its round file and its putts are deleted.
+    func quitRound() {
+        guard round != nil, !rolling else { return }
+        if let pid = roundPlayerID {
+            PlayerStore.deleteRound(id: roundRecordID, player: pid)
+            profileData[pid] = nil
+        }
+        if let st = roundStore {
+            st.removeRecords(from: roundPuttsFrom)
+            saveNote = st.lastError
+        }
+        round = nil
+        roundPlayerID = nil
+        roundStore = nil
+        summary = nil
+        scorecardOpen = false
+        statsTab = false
+        numbersOpen = false
+        lastGreenPutt = nil
+        lastGreenHeadline = ""
+        mulliganSnapshot = nil
+        resetPending = false
+        rejection = nil
+        openMenu()
+    }
+
+    /// The game goes as if never played: its putts and its result are deleted for every player.
+    func quitGame() {
+        guard let g = game, !rolling else { return }
+        for st in g.stores.values { st.deleteFiles() }
+        for p in g.players where p.id != GameSetup.guestID {
+            PlayerStore.deleteGame(id: g.id, player: p.id)
+            profileData[p.id] = nil
+        }
+        game = nil
+        gameSetupOpen = false
+        mulliganSnapshot = nil
+        resetPending = false
+        rejection = nil
+        openMenu()
+    }
+
     // MARK: Main menu, scorecard, numbers (owner's references)
 
     enum MenuItem: Int, CaseIterable, Identifiable {
@@ -924,7 +1004,7 @@ final class PlayController: ObservableObject {
         guard let item = MenuItem(rawValue: i), preparing == nil else { return }
         menuIndex = i
         if item == .setup {
-            if let go = onSetup { go() } else { rejection = "Open the putt test first: Setup needs its camera." }
+            if let go = onSetup { go() } else { rejection = "Launch the app from the Mac window first: Setup needs its camera." }
             return
         }
         menuOpen = false

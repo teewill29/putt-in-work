@@ -50,6 +50,7 @@ extension PlayController {
             grid: { [weak self] in self?.gridVisible.toggle() },
             sound: { [weak self] in self?.soundOn.toggle() },
             pickUp: { [weak self] in self?.pickUp() },
+            quit: { [weak self] in self?.askQuit() },
             aimLeft: { [weak self] in self?.arrow(left: true) },
             aimRight: { [weak self] in self?.arrow(left: false) },
             aimReset: { [weak self] in self?.resetAim() })

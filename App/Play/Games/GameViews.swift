@@ -73,6 +73,7 @@ struct GameHUDActions {
     var grid: () -> Void
     var sound: () -> Void
     var rematch: () -> Void
+    var quit: () -> Void = {}
     var aimLeft: () -> Void
     var aimRight: () -> Void
 }
@@ -122,7 +123,7 @@ struct GameSetupView: View {
                         .frame(maxWidth: 900 * k)
                     }
                     Spacer(minLength: 0)
-                    Text("↑/↓ choose a line · ←/→ change it · Return on Start to play · Esc = menu")
+                    Text("↑/↓ choose a line · ←/→ change it · N = new player · Return on Start to play · Esc = menu")
                         .font(TVFont.make(20 * k, .medium)).opacity(0.6)
                 }
                 .padding(.horizontal, 50 * k)
@@ -280,6 +281,7 @@ struct GameHUDView: View {
         }
         items.append(.init(symbol: m.soundOn ? "speaker.wave.2.fill" : "speaker.slash.fill", label: "SOUND", on: m.soundOn,
                            action: actions?.sound))
+        if !m.over { items.append(.init(symbol: "xmark.circle", label: "QUIT", action: actions?.quit)) }
         return items
     }
 
@@ -470,6 +472,7 @@ extension PlayController {
                        grid: { [weak self] in self?.gridVisible.toggle() },
                        sound: { [weak self] in self?.soundOn.toggle() },
                        rematch: { [weak self] in self?.rematch() },
+                       quit: { [weak self] in self?.askQuit() },
                        aimLeft: { [weak self] in self?.gameArrow(left: true) },
                        aimRight: { [weak self] in self?.gameArrow(left: false) })
     }

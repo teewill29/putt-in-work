@@ -104,7 +104,7 @@ struct MainMenuView: View {
                         }
                     }
                     .padding(.horizontal, 70 * k)
-                    Text("←/→ choose · Return open · Esc closes the green")
+                    Text("←/→ choose · Return open · Esc closes the green" + quitHint)
                         .font(TVFont.make(20 * k, .medium))
                         .opacity(0.6)
                         .padding(.leading, 70 * k)
@@ -114,6 +114,13 @@ struct MainMenuView: View {
             .foregroundColor(.white)
             .frame(width: geo.size.width, height: geo.size.height)
         }
+    }
+
+    /// Q on the Play or Games card quits what's in progress there (build 79).
+    private var quitHint: String {
+        if m.selected == 0, m.roundInProgress != nil { return " · Q quits the round in progress" }
+        if m.selected == 2, m.gameInProgress != nil { return " · Q quits the game in progress" }
+        return ""
     }
 
     private func pick(_ i: Int) -> (() -> Void)? {

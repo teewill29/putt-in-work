@@ -350,7 +350,7 @@ final class PuttTestController {
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
         let w = NSWindow(contentRect: visible.insetBy(dx: visible.width * 0.02, dy: visible.height * 0.02),
                          styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
-        w.title = "Putt test"
+        w.title = "Putt In Work: live camera and stats"
         w.isReleasedWhenClosed = false
         w.contentView = NSHostingView(rootView: PuttTestView(session: session, play: play))
         let play = play
@@ -386,6 +386,13 @@ final class PuttTestController {
     }
 
     private func handle(_ e: NSEvent) -> Bool {
+        if play.isOpen, play.playerEdit != nil {
+            // The TV's player name box: typing goes to it; Esc cancels, Return saves.
+            if e.keyCode == 53 { play.cancelPlayerEdit(); return true }
+            if let editor = e.window?.firstResponder as? NSTextView, editor.isFieldEditor { return false }
+            if [36, 76].contains(Int(e.keyCode)) { play.commitPlayerEdit() }
+            return true
+        }
         if let editor = e.window?.firstResponder as? NSTextView, editor.isFieldEditor {
             // Typing a tape reading: keys go to the field. Esc leaves it.
             if e.keyCode == 53 { e.window?.makeFirstResponder(nil); return true }
@@ -397,7 +404,22 @@ final class PuttTestController {
             if play.mulligan() { session.markMulligan() }
             return true
         }
+        if play.isOpen, play.quitConfirm != nil {
+            // "Quit this round?": Return / Page Down quits, Esc / Page Up / B keeps playing.
+            switch Int(e.keyCode) {
+            case 36, 76, 121: play.confirmQuit()
+            case 53, 116, 11: play.cancelQuit()
+            default: break
+            }
+            return true
+        }
         switch Int(e.keyCode) {
+        case 14:  // E: rename the highlighted player (Stats screen)
+            guard play.isOpen, play.profileOpen else { return false }
+            play.beginRename(play.profileIndex)
+        case 12:  // Q: quit the round or game (asks first; nothing from it is saved)
+            guard play.isOpen else { return false }
+            play.askQuit()
         case 53:  // Esc on the TV: back to its main menu, and from the menu, close it. Else the putt test.
             if e.window === play.window {
                 if play.profileOpen { play.closeProfiles() } else if play.gameSetupOpen && !play.menuOpen { play.closeGameSetup() } else if play.numbersOpen { play.numbersOpen = false } else if play.menuOpen { play.closeTV() } else { play.openMenu() }
@@ -405,7 +427,8 @@ final class PuttTestController {
         case 1, 116:  // S, Page Up (clicker): scorecard, then its Statistics tab
             guard play.isOpen else { return false }
             play.scorecardKey()
-        case 45:  // N: shot numbers
+        case 45:  // N: shot numbers (on the Stats screen: a new player)
+            if play.isOpen, play.profileOpen || (play.gameSetupOpen && !play.menuOpen) { play.beginAddPlayer(); return true }
             guard play.isOpen, !play.menuOpen, !play.profileOpen, play.game == nil, !play.gameSetupOpen else { return false }
             play.numbersOpen.toggle()
         case 15, 11:  // R, B (clicker): check for the ball
@@ -664,12 +687,30 @@ struct PuttTestPanel: View {
     @State private var message = ""
 
     var body: some View {
-        GroupBox("Putt test (ball speed and start direction)") {
-            VStack(alignment: .leading, spacing: 8) {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 10) {
+                // Owner, build 79: one button starts everything (the TV and the live feed and
+                // stats window); players, courses, games and stats are handled on the TV from there.
+                HStack(spacing: 16) {
+                    Button { open() } label: {
+                        Label("Launch app", systemImage: "play.fill")
+                            .font(.system(size: 22, weight: .bold))
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 8)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(selectedCamera.isEmpty || cameras.status != .authorized || controller != nil)
+                    Text(controller != nil ? "Running: the green is on the TV." : "Opens the green on the TV and the live camera and stats window.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
                 Text("""
-                Needs the lens calibration and Mat setup for this camera. Open it with the mat clear, wait for \
-                "Put a ball on your spot", set a ball down, wait for "Ready", putt. Every putt is saved as a shot \
-                bundle in the shots folder.
+                Players, courses, games and stats are all on the TV once it's open. Needs the lens calibration and \
+                Mat setup below for this camera. Keep the mat clear while it starts, set a ball down, wait for \
+                "Ready", putt. Every putt is saved as a shot bundle in the shots folder.
                 """)
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
@@ -678,8 +719,6 @@ struct PuttTestPanel: View {
                         ForEach(cameras.cameras) { Text($0.name).tag($0.id) }
                     }
                     .frame(maxWidth: 360)
-                    Button("Open putt test") { open() }
-                        .disabled(selectedCamera.isEmpty || cameras.status != .authorized || controller != nil)
                     Button("Open shots folder") {
                         try? FileManager.default.createDirectory(at: PuttTestSession.shotsFolder, withIntermediateDirectories: true)
                         NSWorkspace.shared.open(PuttTestSession.shotsFolder)
@@ -702,6 +741,7 @@ struct PuttTestPanel: View {
 
     private func open() {
         controller = PuttTestController.start(cameraID: selectedCamera) { controller = nil }
+        controller?.play.openTV()
         message = controller == nil ? "Couldn't open the camera." : ""
     }
 

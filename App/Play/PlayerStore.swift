@@ -57,6 +57,18 @@ enum PlayerStore {
         }
     }
 
+    /// Quit (build 79): a round or game that was quit leaves nothing behind.
+    static func deleteRound(id: UUID, player: UUID) { deleteFiles(in: rounds(player), id: id) }
+    static func deleteGame(id: UUID, player: UUID) { deleteFiles(in: games(player), id: id) }
+
+    private static func deleteFiles(in dir: URL, id: UUID) {
+        let tag = String(id.uuidString.prefix(8))
+        guard let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return }
+        for u in files where u.pathExtension == "json" && u.deletingPathExtension().lastPathComponent.hasSuffix(tag) {
+            try? FileManager.default.removeItem(at: u)
+        }
+    }
+
     static func loadGames(_ id: UUID) -> [GameRecord] {
         let dir = games(id)
         guard let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return [] }

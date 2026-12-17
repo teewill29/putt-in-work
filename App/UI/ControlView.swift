@@ -17,6 +17,8 @@ struct ControlView: View {
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
 
+                PuttTestPanel(cameras: cameras)
+
                 GroupBox("Vision engine") {
                     HStack {
                         Image(systemName: vision.passed ? "checkmark.circle.fill" : "xmark.octagon.fill")
@@ -70,8 +72,6 @@ struct ControlView: View {
                 LensCalibrationPanel(cameras: cameras)
 
                 MatSetupPanel(cameras: cameras)
-
-                PuttTestPanel(cameras: cameras)
 
                 GroupBox("Displays") {
                     VStack(alignment: .leading, spacing: 6) {

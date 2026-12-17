@@ -1,3 +1,4 @@
+import AppKit
 import PuttCore
 import SwiftUI
 
@@ -40,6 +41,27 @@ struct ProfileActions {
     var playAs: (Int) -> Void
     var tab: (Bool) -> Void
     var filter: () -> Void
+    var add: () -> Void = {}
+    var rename: (Int) -> Void = { _ in }
+    var remove: (Int) -> Void = { _ in }
+}
+
+/// Adding, renaming or removing a player on the TV (owner, build 79: set up players in the app,
+/// not only in the Mac window).
+struct PlayerEdit {
+    /// nil = adding a new player.
+    var renaming: UUID?
+    /// Set = asking to remove this player (no typing).
+    var removing: UUID?
+    var text = ""
+    var error: String?
+    /// Only a message (e.g. can't remove the last player): Return or Esc closes it.
+    var noticeOnly = false
+
+    var title: String {
+        if removing != nil { return "Remove \(text)?" }
+        return renaming == nil ? "New player" : "Rename player"
+    }
 }
 
 extension PlayController {
@@ -109,6 +131,68 @@ extension PlayController {
         return note
     }
 
+    // MARK: Managing players (TV)
+
+    func beginAddPlayer() {
+        playerEdit = PlayerEdit()
+        focusTV()
+    }
+
+    func beginRename(_ i: Int) {
+        guard roster.players.indices.contains(i) else { return }
+        let p = roster.players[i]
+        playerEdit = PlayerEdit(renaming: p.id, text: p.name)
+        focusTV()
+    }
+
+    func beginRemove(_ i: Int) {
+        guard roster.players.indices.contains(i) else { return }
+        guard roster.players.count > 1 else {
+            playerEdit = PlayerEdit(error: "Someone has to be left to play.", noticeOnly: true)
+            return
+        }
+        let p = roster.players[i]
+        playerEdit = PlayerEdit(removing: p.id, text: p.name)
+    }
+
+    /// Return in the name box, or the panel's Save / Add / Remove.
+    func commitPlayerEdit() {
+        guard let e = playerEdit else { return }
+        if e.noticeOnly {
+            playerEdit = nil
+            return
+        }
+        let note: String?
+        if let id = e.removing {
+            note = removePlayer(id)
+        } else if let id = e.renaming {
+            note = renamePlayer(id, to: e.text)
+        } else {
+            note = addPlayer(e.text)
+            if note == nil {
+                profileIndex = roster.players.count - 1
+                loadProfileData()
+            }
+        }
+        if let note {
+            playerEdit?.error = note
+        } else {
+            playerEdit = nil
+            window?.makeFirstResponder(nil)
+        }
+    }
+
+    func cancelPlayerEdit() {
+        playerEdit = nil
+        window?.makeFirstResponder(nil)
+    }
+
+    /// Typing goes to the TV: its window takes the keyboard.
+    private func focusTV() {
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+    }
+
     // MARK: Stats screen
 
     func openProfiles() {
@@ -122,6 +206,7 @@ extension PlayController {
     }
 
     func closeProfiles() {
+        playerEdit = nil
         profileOpen = false
         openMenu()
     }
@@ -182,6 +267,9 @@ extension PlayController {
                            self.profileChoose()
                        },
                        tab: { [weak self] on in self?.profilePutting = on },
-                       filter: { [weak self] in self?.profileNextFilter() })
+                       filter: { [weak self] in self?.profileNextFilter() },
+                       add: { [weak self] in self?.beginAddPlayer() },
+                       rename: { [weak self] i in self?.beginRename(i) },
+                       remove: { [weak self] i in self?.beginRemove(i) })
     }
 }

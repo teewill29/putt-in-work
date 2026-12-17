@@ -34,7 +34,7 @@ struct ProfileView: View {
                     }
                     .padding(.horizontal, 40 * k)
                     .padding(.top, 24 * k)
-                    Text("↑/↓ player · S = Progress / Putting · ←/→ filter · Return = play as this player · Esc = menu")
+                    Text("↑/↓ player · S = Progress / Putting · ←/→ filter · Return = play as this player · N = new player · E = rename · Esc = menu")
                         .font(TVFont.make(20 * k, .medium))
                         .opacity(0.6)
                         .padding(.horizontal, 40 * k)
@@ -122,12 +122,28 @@ struct ProfileView: View {
                     .stroke(on ? Self.lime : Color.white.opacity(0.1), lineWidth: (on ? 3 : 1) * k))
                 .tvTap(act { a in on ? a.playAs(i) : a.highlight(i) })
             }
-            Text("Add or rename players in the Mac window")
-                .font(TVFont.make(16 * k, .medium))
-                .opacity(0.5)
+            Label("Add player", systemImage: "plus")
+                .font(TVFont.make(24 * k, .semibold))
+                .foregroundColor(.black)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14 * k)
+                .background(RoundedRectangle(cornerRadius: 12 * k).fill(Self.lime))
+                .tvTap(act { $0.add() })
                 .padding(.top, 6 * k)
+            HStack(spacing: 10 * k) {
+                smallButton("Rename", "pencil", k).tvTap(act { a in a.rename(m.highlighted) })
+                smallButton("Remove", "trash", k).tvTap(act { a in a.remove(m.highlighted) })
+            }
         }
         .frame(width: 330 * k, alignment: .topLeading)
+    }
+
+    private func smallButton(_ title: String, _ symbol: String, _ k: CGFloat) -> some View {
+        Label(title, systemImage: symbol)
+            .font(TVFont.make(20 * k, .semibold))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12 * k)
+            .background(RoundedRectangle(cornerRadius: 12 * k).fill(Color.white.opacity(0.1)))
     }
 
     // MARK: Progress

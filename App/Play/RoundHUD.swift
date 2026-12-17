@@ -47,6 +47,7 @@ struct RoundHUDActions {
     var grid: () -> Void
     var sound: () -> Void
     var pickUp: () -> Void
+    var quit: () -> Void = {}
     var aimLeft: () -> Void
     var aimRight: () -> Void
     var aimReset: () -> Void
@@ -119,7 +120,8 @@ struct RoundHUD: View {
             .init(symbol: "square.grid.3x3", label: "GRID", on: m.gridOn, action: act { $0.grid() }),
             .init(symbol: m.soundOn ? "speaker.wave.2.fill" : "speaker.slash.fill", label: "SOUND", on: m.soundOn,
                   action: act { $0.sound() }),
-            .init(symbol: "flag.slash", label: "PICK UP", action: act { $0.pickUp() })], k: k)
+            .init(symbol: "flag.slash", label: "PICK UP", action: act { $0.pickUp() }),
+            .init(symbol: "xmark.circle", label: "QUIT", action: act { $0.quit() })], k: k)
     }
 
     private func lastTiles(_ k: CGFloat) -> some View {

@@ -96,6 +96,23 @@ final class SessionStore {
         }
     }
 
+    /// Quit (owner, build 79): the putts saved since `from` come out of the files, as if never
+    /// played. (A mulligan flags; a quit removes.)
+    func removeRecords(from: Int) {
+        guard from < records.count else { return }
+        records.removeSubrange(max(0, from)...)
+        if records.isEmpty && reads.isEmpty { deleteFiles() } else { write() }
+    }
+
+    /// Quit a game: its own session files go.
+    func deleteFiles() {
+        for suffix in [".json", ".csv", " reads.json", " reads.csv"] {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(baseName + suffix))
+        }
+        records = []
+        reads = []
+    }
+
     /// The round's summary (strokes gained, 3-putts, make % by distance) next to its putts.
     func saveSummary(_ summary: RoundSummary, course: String) {
         do {
