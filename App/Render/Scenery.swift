@@ -63,6 +63,11 @@ enum Scenery {
     struct Look {
         let file: String
         var panorama = false
+        /// How far the rolling ground rises toward its edge, and how big its mounds are. A
+        /// panorama shot from low in brush (Sundown) needs a lower rim, or the ground hides its
+        /// trees and hills.
+        var rimRiseM: Double? = nil
+        var moundScale = 1.0
         let haze: (Double, Double, Double)
         let sun: (Double, Double, Double)
         let sunIntensity: Double
@@ -89,7 +94,7 @@ enum Scenery {
         Look(file: "pano-parkland", panorama: true, haze: (0.45, 0.50, 0.40), sun: (1, 1, 0.98), sunIntensity: 650,
              fill: (0.95, 0.97, 1), fillIntensity: 560),
         // Golden hour in the bushveld (Poly Haven lenong_2): warm low sun, cool sky fill.
-        Look(file: "pano-sundown", panorama: true, haze: (0.54, 0.51, 0.42), sun: (1, 0.84, 0.64), sunIntensity: 950,
+        Look(file: "pano-sundown", panorama: true, rimRiseM: -0.6, moundScale: 0.45, haze: (0.54, 0.51, 0.42), sun: (1, 0.84, 0.64), sunIntensity: 950,
              fill: (0.82, 0.88, 1), fillIntensity: 380),
     ]
 
@@ -284,13 +289,13 @@ enum Scenery {
         func height(_ p: Vec2) -> Double {
             let d = outside(p)
             let w = ProcGen.smooth(4, 26, d)
-            let mounds = 3.2 * (big.fbm(p.x / 30 + 50, p.y / 30 + 50, octaves: 4) - 0.42)
-                + 0.5 * (small.fbm(p.x / 8 + 9, p.y / 8 + 9, octaves: 2) - 0.5)
+            let mounds = current.moundScale * 3.2 * (big.fbm(p.x / 30 + 50, p.y / 30 + 50, octaves: 4) - 0.42)
+                + current.moundScale * 0.5 * (small.fbm(p.x / 8 + 9, p.y / 8 + 9, octaves: 2) - 0.5)
             let r = (p - center).length
             // Rises toward the tree line, so the trees' feet are hidden behind the ground.
             // A panorama's landscape starts at the horizon: the ground's edge rises to about eye
             // height so the photo's own near ground never shows.
-            let rise = (current.panorama ? eyeHeightM : 3.5) * ProcGen.smooth(50, groundRadiusM, r)
+            let rise = (current.rimRiseM ?? (current.panorama ? eyeHeightM : 3.5)) * ProcGen.smooth(50, groundRadiusM, r)
             return baseHeight - 0.03 + w * (mounds + rise)
         }
         // Rings closer together near the green.
