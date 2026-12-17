@@ -198,6 +198,7 @@ extension PlayController {
         g.aim = g.aim + Vec2(-dir.y, dir.x) * ((left ? 1 : -1) * g.aimStepM)
         game = g
         renderer?.setAim(g.aim)
+        updateAimMarker()
     }
 
     /// ↑/↓: the aim marker farther or nearer along the line (or the pick cursor's row). Only the
@@ -221,6 +222,7 @@ extension PlayController {
         g.aim = g.ballSpot + v.normalized * d
         game = g
         renderer?.setAim(g.aim)
+        updateAimMarker()
     }
 
     func gameResetAim() {
@@ -228,6 +230,7 @@ extension PlayController {
         g.aim = g.defaultAim
         game = g
         renderer?.setAim(g.aim)
+        updateAimMarker()
     }
 
     /// A click on the green during a game: aim there (or pick that square).
@@ -244,6 +247,7 @@ extension PlayController {
         g.aim = p
         game = g
         renderer?.setAim(p)
+        updateAimMarker()
     }
 
     // MARK: Putts
@@ -333,7 +337,8 @@ extension PlayController {
             g.ttt = t
         } else if var p = g.pong {
             let wasOvertime = p.overtime
-            let outcome = p.play(holedCup: cupIndex)
+            // The roll numbers only the cups still standing (`liveCups`), not the rack.
+            let outcome = p.play(holedLiveCup: cupIndex)
             switch outcome {
             case .sank:
                 let left = p.cupsLeft(shooter)
@@ -486,6 +491,7 @@ extension PlayController {
             return
         }
         Self.dress(rend, for: g)
+        updateAimMarker()
         if g.kind == .aroundTheWorld {
             let map = SlopeMap.make(green: g.green, ball: g.ballSpot, cup: g.cupSpot)
             slopeMap = map

@@ -886,7 +886,12 @@ final class PlayController: ObservableObject {
     }
 
     /// The distance card rides the top of the aim pole: it moves with the aim (GSPro style).
-    private func updateAimMarker() {
+    func updateAimMarker() {
+        if let g = game, let rend = renderer {
+            // Games: the card shows the distance to the aim (and on the dartboard, what it's on).
+            pinPoint = g.picking || g.isOver ? nil : rend.screenPoint(of: g.aim, heightM: SceneKitGreen.aimPoleM, aspect: viewAspect)
+            return
+        }
         guard modeChoice.isRound, let r = round, let rend = renderer else { pinPoint = nil; return }
         pinPoint = rend.screenPoint(of: r.holeDone ? r.cup : r.aimPoint, heightM: SceneKitGreen.aimPoleM, aspect: viewAspect)
     }

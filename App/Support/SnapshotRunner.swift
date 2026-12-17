@@ -227,8 +227,9 @@ enum SnapshotRunner {
             var g = g
             g.aim = g.defaultAim
             PlayController.dress(r, for: g)
+            let pin = r.screenPoint(of: g.aim, heightM: SceneKitGreen.aimPoleM, aspect: 16.0 / 9.0)
             let m = GameHUDModel.make(g, rolling: false, status: "Ready: putt", statusColor: .green, notice: nil,
-                                      gridOn: true, soundOn: true)
+                                      gridOn: true, soundOn: true, pinPoint: g.picking ? nil : pin)
             composite(name, AnyView(GameHUDView(m: m)))
         }
         func state(_ kind: GameKind, _ players: [Player], _ ft: Double = 10) -> GameState {

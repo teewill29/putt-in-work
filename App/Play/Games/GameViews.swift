@@ -58,6 +58,13 @@ struct GameHUDModel {
     var gridOn: Bool
     var soundOn: Bool
     var footer: String
+    /// Top of the aim pole on screen (0–1), for the card; nil hides it.
+    var pinPoint: CGPoint? = nil
+    var aimDistanceM = 0.0
+    /// Around the World only (the other games are flat).
+    var aimRiseM: Double? = nil
+    /// Darts: what the aim point is on and what it scores ("Treble 20 · 60").
+    var aimLabel: String? = nil
 }
 
 struct GameHUDActions {
@@ -227,8 +234,41 @@ struct GameHUDView: View {
                 .padding(.vertical, 34 * k)
                 .frame(width: geo.size.width)
             }
+            .overlay(pinMarker(geo.size, k))
             .foregroundColor(.white)
             .frame(width: geo.size.width, height: geo.size.height)
+        }
+    }
+
+    /// The card on top of the aim pole, as in a round: distance, and on the dartboard the bed it's on.
+    @ViewBuilder private func pinMarker(_ size: CGSize, _ k: CGFloat) -> some View {
+        if let p = m.pinPoint, p.x > 0.05, p.x < 0.95, p.y > 0.08, p.y < 0.98 {
+            VStack(spacing: 0) {
+                VStack(spacing: 2 * k) {
+                    Text(PlayController.distanceText(m.aimDistanceM)).font(TVFont.make(34 * k, .heavy))
+                    if let label = m.aimLabel {
+                        Rectangle().fill(Color.white.opacity(0.3)).frame(height: 1.5 * k)
+                        Text(label).font(TVFont.make(22 * k, .heavy)).foregroundColor(CourseSelectView.lime)
+                    }
+                    if let rise = m.aimRiseM {
+                        Rectangle().fill(Color.white.opacity(0.3)).frame(height: 1.5 * k)
+                        let inches = Units.inches(fromMeters: rise)
+                        HStack(spacing: 4 * k) {
+                            Image(systemName: inches >= 0 ? "arrowtriangle.up.fill" : "arrowtriangle.down.fill")
+                                .foregroundColor(inches >= 0 ? CourseSelectView.lime : Color(red: 1, green: 0.6, blue: 0.3))
+                            Text(String(format: "%.0f in", abs(inches)))
+                        }
+                        .font(TVFont.make(18 * k, .bold))
+                    }
+                }
+                .padding(.horizontal, 16 * k)
+                .padding(.vertical, 8 * k)
+                .background(RoundedRectangle(cornerRadius: 10 * k).fill(Color.black.opacity(0.72)))
+                .overlay(RoundedRectangle(cornerRadius: 10 * k).stroke(Color.white.opacity(0.5), lineWidth: 1.5 * k))
+                Triangle().fill(Color.black.opacity(0.72)).frame(width: 22 * k, height: 14 * k)
+            }
+            .fixedSize()
+            .position(x: p.x * size.width, y: p.y * size.height - 58 * k)
         }
     }
 
@@ -421,7 +461,7 @@ extension PlayController {
     var gameHUD: GameHUDModel? {
         guard let g = game, !menuOpen, !gameSetupOpen, !profileOpen else { return nil }
         return GameHUDModel.make(g, rolling: rolling, status: statusText, statusColor: statusColor, notice: rejection ?? preparing,
-                                 gridOn: gridVisible, soundOn: soundOn)
+                                 gridOn: gridVisible, soundOn: soundOn, pinPoint: rolling || resetPending ? nil : pinPoint)
     }
 
     var gameHUDActions: GameHUDActions {
@@ -437,8 +477,8 @@ extension PlayController {
 
 extension GameHUDModel {
     /// The in-game screen for a game's state (the CI snapshots build it the same way).
-    static func make(_ g: GameState, rolling: Bool, status: String, statusColor: Color, notice: String?,
-                     gridOn: Bool, soundOn: Bool) -> GameHUDModel {
+    @MainActor static func make(_ g: GameState, rolling: Bool, status: String, statusColor: Color, notice: String?,
+                                gridOn: Bool, soundOn: Bool, pinPoint: CGPoint? = nil) -> GameHUDModel {
         let turn = g.turn
         var rows: [GameHUDModel.ScoreRow] = []
         var title = g.kind.rawValue.uppercased()
@@ -512,6 +552,22 @@ extension GameHUDModel {
                              gridOn: gridOn, soundOn: soundOn,
                              footer: "←/→ aim · ↑/↓ move the marker · click the green to aim · A = reset aim · Cmd+M = mulligan")
         if g.picking { m.footer = "←/→ and ↑/↓ move · Return or click = take the square" }
+        m.pinPoint = pinPoint
+        m.aimDistanceM = (g.aim - g.ballSpot).length
+        if g.atw != nil { m.aimRiseM = g.green.rise(from: g.ballSpot, to: g.aim) }
+        if let d = g.darts { m.aimLabel = Self.dartsLabel(d.board.segment(at: g.aim)) }
         return m
+    }
+
+    /// The bed the darts aim is on, and what it scores.
+    static func dartsLabel(_ s: Dartboard.Segment) -> String {
+        switch s {
+        case .miss: return "Off the board · 0"
+        case .single(let n): return "\(n) · \(n)"
+        case .double(let n): return "Double \(n) · \(2 * n)"
+        case .treble(let n): return "Treble \(n) · \(3 * n)"
+        case .outerBull: return "Outer bull · 25"
+        case .bull: return "Bull (hole it) · 50"
+        }
     }
 }
