@@ -290,6 +290,7 @@ final class SceneKitGreen: GreenRenderer {
         guard i != lookIndex, Scenery.looks.indices.contains(i) else { return }
         lookIndex = i
         let look = Scenery.looks[i]
+        Scenery.current = look
         let sky = Scenery.skyImage(look)
         scene.background.contents = sky
         scene.lightingEnvironment.contents = sky
@@ -326,7 +327,7 @@ final class SceneKitGreen: GreenRenderer {
             let outer = Scenery.outerGround(green: g, baseHeight: t.baseHeight)
             around.addChildNode(outer.node)
             around.addChildNode(Scenery.vegetation(green: g, height: outer.height))
-            around.addChildNode(Scenery.backdrop(baseHeight: t.baseHeight))
+            if !Scenery.current.panorama { around.addChildNode(Scenery.backdrop(baseHeight: t.baseHeight)) }
             outerHeight = outer.height
         } else {
             outerHeight = nil

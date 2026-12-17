@@ -55,11 +55,14 @@ enum Scenery {
 
     static func sky() -> CGImage { image("sky") { ProcGen.sky(width: 2048, height: 1024, sun: sunDir) } }
 
-    /// A course's sky (owner's picks, build 64; Poly Haven, CC0): the photo, the haze color the
-    /// distance fades into, and the sun and sky light that go with it. The photos were turned so
-    /// their sun sits where the scene's sun light comes from.
+    /// A course's setting (owner's picks; Poly Haven HDRIs, CC0, exposed from the EXRs and saved
+    /// as JPEG): the photo, the haze color the distance fades into, and the sun and sky light that
+    /// go with it. The photos were turned so their sun sits where the scene's sun light comes from.
+    /// A sky-only photo gets the painted tree line, hills and trees around it; a panorama's own
+    /// landscape (hills, trees, fields) is the backdrop, so those are left out.
     struct Look {
         let file: String
+        var panorama = false
         let haze: (Double, Double, Double)
         let sun: (Double, Double, Double)
         let sunIntensity: Double
@@ -68,24 +71,35 @@ enum Scenery {
     }
 
     static let looks: [Look] = [
-        Look(file: "sky-clear", haze: (0.84, 0.89, 0.90), sun: (1, 0.96, 0.88), sunIntensity: 1000,
-             fill: (0.92, 0.95, 1), fillIntensity: 330),
-        Look(file: "sky-clouds", haze: (0.86, 0.90, 0.92), sun: (1, 0.98, 0.94), sunIntensity: 950,
+        Look(file: "sky-clear", haze: (0.71, 0.66, 0.52), sun: (1, 0.92, 0.80), sunIntensity: 950,
+             fill: (0.95, 0.95, 1), fillIntensity: 340),
+        Look(file: "sky-clouds", haze: (0.51, 0.54, 0.54), sun: (1, 0.98, 0.94), sunIntensity: 950,
              fill: (0.94, 0.96, 1), fillIntensity: 360),
-        Look(file: "sky-dusk", haze: (0.80, 0.77, 0.86), sun: (1, 0.86, 0.78), sunIntensity: 850,
+        Look(file: "sky-dusk", haze: (0.62, 0.55, 0.61), sun: (1, 0.86, 0.78), sunIntensity: 850,
              fill: (0.90, 0.88, 1), fillIntensity: 380),
+        Look(file: "pano-hills", panorama: true, haze: (0.48, 0.52, 0.45), sun: (1, 0.97, 0.90), sunIntensity: 1050,
+             fill: (0.92, 0.95, 1), fillIntensity: 330),
+        Look(file: "pano-field", panorama: true, haze: (0.43, 0.46, 0.38), sun: (1, 0.94, 0.84), sunIntensity: 1000,
+             fill: (0.92, 0.95, 1), fillIntensity: 340),
+        Look(file: "pano-autumn", panorama: true, haze: (0.35, 0.36, 0.35), sun: (1, 0.95, 0.88), sunIntensity: 800,
+             fill: (0.92, 0.94, 1), fillIntensity: 400),
+        Look(file: "pano-park", panorama: true, haze: (0.50, 0.52, 0.42), sun: (1, 0.96, 0.88), sunIntensity: 1000,
+             fill: (0.92, 0.95, 1), fillIntensity: 340),
     ]
 
-    /// Ridge: clear, Hollow: clouds, Meadow: dusk; other generated courses by their seed; the
-    /// practice green and the games: clear.
+    /// Ridge: open hills, Hollow: a field with a stand of trees, Meadow: autumn hills; other
+    /// generated courses by their seed; the practice green, games and menus: the park.
     static func lookIndex(forGreenID id: String, seed: UInt64?) -> Int {
         let l = id.lowercased()
-        if l.contains("ridge") { return 0 }
-        if l.contains("hollow") { return 1 }
-        if l.contains("meadow") { return 2 }
+        if l.contains("ridge") { return 3 }
+        if l.contains("hollow") { return 4 }
+        if l.contains("meadow") { return 5 }
         if l.hasPrefix("course-") { return Int((seed ?? 0) % UInt64(looks.count)) }
-        return 0
+        return 6
     }
+
+    /// The look of the green being built (set by SceneKitGreen before it builds the surroundings).
+    static var current: Look = looks[6]
 
     private static var photoCache: [String: NSImage] = [:]
     /// The look's photo, or the drawn sky if the file is missing.
@@ -186,7 +200,9 @@ enum Scenery {
                 + 0.5 * (small.fbm(p.x / 8 + 9, p.y / 8 + 9, octaves: 2) - 0.5)
             let r = (p - center).length
             // Rises toward the tree line, so the trees' feet are hidden behind the ground.
-            let rise = 3.5 * ProcGen.smooth(50, groundRadiusM, r)
+            // A panorama's landscape starts at the horizon: the ground's edge rises to about eye
+            // height so the photo's own near ground never shows.
+            let rise = (current.panorama ? eyeHeightM : 3.5) * ProcGen.smooth(50, groundRadiusM, r)
             return baseHeight - 0.03 + w * (mounds + rise)
         }
         // Rings closer together near the green.
@@ -324,7 +340,7 @@ enum Scenery {
                 addTree(&trees, at: world(p, -0.3), rng: &rng)
             }
         }
-        root.addChildNode(trees.node(cutout(treeAtlas())))
+        if !current.panorama { root.addChildNode(trees.node(cutout(treeAtlas()))) }
 
         // Fescue: tufts where a patch noise is high, from 4 m past the drawn ground outward.
         var grass = Cards()
@@ -338,11 +354,19 @@ enum Scenery {
             let pv = patch.fbm(p.x / 9 + 3, p.y / 9 + 3, octaves: 3)
             guard pv > 0.52 || (pv > 0.45 && rng.uniform(0, 1) < 0.15) else { continue }
             let s = rng.uniform(0.6, 1.1) * (0.7 + 0.6 * ProcGen.smooth(0.5, 0.7, pv))
-            grass.add(at: world(p, -0.05), width: 1.3 * s, height: 0.8 * s, turn: rng.uniform(0, .pi), planes: 2,
+            grass.add(at: world(p, -0.05), width: 1.2 * s, height: 1.1 * s, turn: rng.uniform(0, .pi), planes: 2,
                       u0: 0, u1: 1, v0: 0, v1: 1)
             placed += 1
         }
-        root.addChildNode(grass.node(cutout(image("tuft") { ProcGen.tuft() })))
+        // The owner's fescue cutout; the drawn tuft if it's missing.
+        let tuft: CGImage
+        if let url = Bundle.main.url(forResource: "fescue", withExtension: "png"), let img = NSImage(contentsOf: url),
+           let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            tuft = cg
+        } else {
+            tuft = image("tuft") { ProcGen.tuft() }
+        }
+        root.addChildNode(grass.node(cutout(tuft)))
         return root
     }
 
