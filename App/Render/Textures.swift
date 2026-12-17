@@ -60,9 +60,9 @@ enum Textures {
                 hgt[y * n + x] = 0.85 * blade + 0.15 * grain
                 // Turf greens: darker blue-green to lighter yellow-green. The realistic look's
                 // palette is less saturated, nearer real bentgrass under sun.
-                let r = realistic ? 0.25 + 0.13 * t + 0.05 * (c - 0.5) : 0.16 + 0.12 * t + 0.04 * (c - 0.5)
-                let g = realistic ? 0.39 + 0.19 * t : 0.36 + 0.20 * t
-                let b = realistic ? 0.13 + 0.06 * t : 0.11 + 0.06 * t
+                let r = realistic ? 0.35 + 0.14 * t + 0.05 * (c - 0.5) : 0.16 + 0.12 * t + 0.04 * (c - 0.5)
+                let g = realistic ? 0.49 + 0.17 * t : 0.36 + 0.20 * t
+                let b = realistic ? 0.19 + 0.07 * t : 0.11 + 0.06 * t
                 let i = (y * n + x) * 4
                 px[i] = UInt8(max(0, min(255, r * 255)))
                 px[i + 1] = UInt8(max(0, min(255, g * 255)))

@@ -20,12 +20,14 @@ enum Scenery {
     static let groundRadiusM = 105.0
     static let treeLineRadiusM = 110.0
     static let hillsRadiusM = 250.0
+    /// About where the camera's eye sits over the green: the photo tree line's horizon goes here.
+    static let eyeHeightM = 2.0
 
     // MARK: Images
 
     private static var cache: [String: CGImage] = [:]
     /// Bump when a generator changes, so cached files are made again.
-    private static let version = 1
+    private static let version = 2
 
     static func image(_ name: String, _ make: () -> PixelImage) -> CGImage {
         if let c = cache[name] { return c }
@@ -151,8 +153,18 @@ enum Scenery {
         }
         root.addChildNode(ring(image("hills") { ProcGen.hills(width: 4096, height: 512) },
                                radius: hillsRadiusM, height: 75, bottom: -12, repeats: 2, order: -20))
-        root.addChildNode(ring(image("treeline") { ProcGen.treeLine(width: 4096, height: 512) },
-                               radius: treeLineRadiusM, height: 22, bottom: -5, repeats: 3, order: -10))
+        // Tree line: the owner's park photo (Poly Haven je_gray_02, CC0) with its sky keyed out,
+        // rows spaced so each sits at its true angle: 1° below the horizon to 40° above, the top
+        // faded. Falls back to the painted strip.
+        if let url = Bundle.main.url(forResource: "treeline-park", withExtension: "png"), let photo = NSImage(contentsOf: url),
+           let cg = photo.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            let r = treeLineRadiusM
+            let below = r * tan(1 * Double.pi / 180), above = r * tan(40 * Double.pi / 180)
+            root.addChildNode(ring(cg, radius: r, height: below + above, bottom: eyeHeightM - below, repeats: 1, order: -10))
+        } else {
+            root.addChildNode(ring(image("treeline") { ProcGen.treeLine(width: 4096, height: 512) },
+                                   radius: treeLineRadiusM, height: 22, bottom: -5, repeats: 3, order: -10))
+        }
         return root
     }
 
@@ -174,7 +186,7 @@ enum Scenery {
                 + 0.5 * (small.fbm(p.x / 8 + 9, p.y / 8 + 9, octaves: 2) - 0.5)
             let r = (p - center).length
             // Rises toward the tree line, so the trees' feet are hidden behind the ground.
-            let rise = 5 * ProcGen.smooth(50, groundRadiusM, r)
+            let rise = 3.5 * ProcGen.smooth(50, groundRadiusM, r)
             return baseHeight - 0.03 + w * (mounds + rise)
         }
         // Rings closer together near the green.
@@ -243,7 +255,9 @@ enum Scenery {
         m.blendMode = .replace
         m.writesToDepthBuffer = true
         m.readsFromDepthBuffer = true
-        m.shaderModifiers = [.fragment: "if (_output.color.a < 0.4) discard_fragment();"]
+        // Kept pixels are written fully opaque: left at their partial alpha, edges came out white
+        // where the picture is composited (build 65's snapshots: white rims, white grass tufts).
+        m.shaderModifiers = [.fragment: "if (_output.color.a < 0.4) discard_fragment();\n_output.color.a = 1.0;"]
         return m
     }
 
@@ -298,23 +312,17 @@ enum Scenery {
 
         // Trees: groups around the ring, a few singles nearer.
         var trees = Cards()
-        let groups = 16
+        let groups = 12
         for gi in 0..<groups {
             let a = (Double(gi) + rng.uniform(-0.3, 0.3)) / Double(groups) * 2 * .pi
-            let d = half + rng.uniform(14, 70)
+            let d = half + rng.uniform(32, 80)
             let gc = center + Vec2(cos(a), sin(a)) * d
             let count = Int(rng.uniform(3, 9))
             for _ in 0..<count {
                 let p = gc + Vec2(rng.uniform(-12, 12), rng.uniform(-12, 12))
-                guard outside(p) > 9, (p - center).length < groundRadiusM - 6 else { continue }
+                guard outside(p) > 26, (p - center).length < groundRadiusM - 6 else { continue }
                 addTree(&trees, at: world(p, -0.3), rng: &rng)
             }
-        }
-        for _ in 0..<10 {
-            let a = rng.uniform(0, 2 * .pi)
-            let p = center + Vec2(cos(a), sin(a)) * (half + rng.uniform(10, 18))
-            guard outside(p) > 9 else { continue }
-            addTree(&trees, at: world(p, -0.3), rng: &rng)
         }
         root.addChildNode(trees.node(cutout(treeAtlas())))
 
@@ -322,7 +330,7 @@ enum Scenery {
         var grass = Cards()
         let patch = ProcGen.Noise(seed: (g.seed ?? 7) &+ 55)
         var placed = 0, tries = 0
-        while placed < 1600, tries < 20000 {
+        while placed < 2200, tries < 30000 {
             tries += 1
             let a = rng.uniform(0, 2 * .pi)
             let p = center + Vec2(cos(a), sin(a)) * rng.uniform(half, 75)
@@ -330,7 +338,7 @@ enum Scenery {
             let pv = patch.fbm(p.x / 9 + 3, p.y / 9 + 3, octaves: 3)
             guard pv > 0.52 || (pv > 0.45 && rng.uniform(0, 1) < 0.15) else { continue }
             let s = rng.uniform(0.6, 1.1) * (0.7 + 0.6 * ProcGen.smooth(0.5, 0.7, pv))
-            grass.add(at: world(p, -0.05), width: 0.9 * s, height: 0.7 * s, turn: rng.uniform(0, .pi), planes: 2,
+            grass.add(at: world(p, -0.05), width: 1.3 * s, height: 0.8 * s, turn: rng.uniform(0, .pi), planes: 2,
                       u0: 0, u1: 1, v0: 0, v1: 1)
             placed += 1
         }

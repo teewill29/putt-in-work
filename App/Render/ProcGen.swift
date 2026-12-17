@@ -408,21 +408,21 @@ enum ProcGen {
         var img = PixelImage(width: w, height: h)
         var rng = RNG(state: seed)
         let W = Double(w), H = Double(h)
-        for _ in 0..<70 {
+        for _ in 0..<150 {
             let lean = rng.uniform(-0.9, 0.9)
             let len = H * rng.uniform(0.45, 0.98)
             let bend = rng.uniform(0.1, 0.5) * (lean >= 0 ? 1 : -1)
             let x0 = W / 2 + rng.uniform(-W * 0.12, W * 0.12)
             let straw = rng.uniform(0, 1)
             let steps = Int(len)
-            let width0 = rng.uniform(1.6, 3.2)
+            let width0 = rng.uniform(2.6, 4.6)
             for s in 0...steps {
                 let t = Double(s) / Double(steps)
                 let x = x0 + lean * len * 0.45 * t + bend * len * 0.4 * t * t
                 let y = H - 1 - len * t * (1 - 0.15 * t * abs(bend))
                 let wdt = width0 * (1 - t) + 0.4
                 // Green at the base, straw toward the tip.
-                let base = (0.20, 0.30, 0.10), tip = mix((0.48, 0.52, 0.22), (0.78, 0.70, 0.42), straw)
+                let base = (0.16, 0.24, 0.08), tip = mix((0.42, 0.46, 0.18), (0.66, 0.60, 0.34), straw)
                 let c = mix(base, tip, pow(t, 0.8))
                 let lit = 0.75 + 0.35 * t
                 let n = Int(wdt.rounded(.up))
