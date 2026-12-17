@@ -320,32 +320,64 @@ final class BallTrackerTests: XCTestCase {
     /// back to the address at launch speed: roll-out about 1.4× too fast, distance about 2× too
     /// far (shot 6, 7.9 mph: 52 ft at stimp 10 vs 24 ft for shot 15 at the same launch speed).
     /// Every putt, seen rolling or not, must now roll out at the same fraction of launch speed.
+    /// Build 59 (owner's 19:06 session) adds firm putts up to 13.6 mph.
     func testFirmPuttsRollOutLikeTheRest() throws {
         let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("fixtures/real-shots/2026-12-16-build52")
-        let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
-            .filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+            .appendingPathComponent("fixtures/real-shots")
+        var files: [URL] = []
+        for sub in ["2026-12-16-build52", "2026-12-16-build59"] {
+            files += try FileManager.default.contentsOfDirectory(at: dir.appendingPathComponent(sub), includingPropertiesForKeys: nil)
+                .filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        }
         var rolled: [Double] = [], skidOnly: [Double] = []
         for f in files {
             let b = try ShotBundle.decode(Data(contentsOf: f))
-            let label = f.lastPathComponent
+            let label = f.deletingLastPathComponent().lastPathComponent + "/" + f.lastPathComponent
+            // Build 59 shot 4: 6 points over 21 cm, scattered (rejected in the app too).
+            if label.hasSuffix("build59/shot-004.json") { continue }
             guard case .success(let m) = b.refit() else { XCTFail("\(label) rejected"); continue }
             let ratio = m.speedMps / m.rollOutSpeedMps
             let stimp10Ft = m.rollOutSpeedMps * m.rollOutSpeedMps / (2 * 0.549) / 0.3048
-            print(String(format: "build52 %@: launch %.2f mph, roll-out %.3f m/s, ratio %.3f, roll decel %@, skid %.3f s at %.2f, %.1f ft at stimp 10",
+            print(String(format: "firm %@: launch %.2f mph, roll-out %.3f m/s, ratio %.3f, roll decel %@, skid %.3f s at %.2f, %.1f ft at stimp 10",
                          label, m.speedMps * 2.236936, m.rollOutSpeedMps, ratio, m.decelMps2.map { String(format: "%.2f", $0) } ?? "-",
                          m.skidSec ?? -1, m.skidDecelMps2 ?? -1, stimp10Ft))
             XCTAssertEqual(ratio, 1.33, accuracy: 0.07, label)
             XCTAssertGreaterThan(m.skidSec ?? 0, 0.05, label)
             if m.decelMps2 == nil { skidOnly.append(ratio) } else { rolled.append(ratio) }
         }
-        XCTAssertGreaterThanOrEqual(skidOnly.count, 20)
-        XCTAssertGreaterThanOrEqual(rolled.count, 6)
+        XCTAssertGreaterThanOrEqual(skidOnly.count, 25)
+        XCTAssertGreaterThanOrEqual(rolled.count, 15)
         let mean = { (x: [Double]) in x.reduce(0, +) / Double(max(x.count, 1)) }
-        print(String(format: "build52: launch/roll-out %.3f where the roll was seen (%d), %.3f skidding throughout (%d)",
+        print(String(format: "builds 52 and 59: launch/roll-out %.3f where the roll was seen (%d), %.3f skidding throughout (%d)",
                      mean(rolled), rolled.count, mean(skidOnly), skidOnly.count))
         XCTAssertEqual(mean(skidOnly) / mean(rolled), 1, accuracy: 0.04)
+    }
+
+    /// Build 59: the last sighting of nearly every putt was half a ball at the picture's left edge
+    /// (12–29 px in), its center pulled back. Points within 1.5 ball radii of the edge are dropped
+    /// before the fit.
+    func testEdgeClippedPointsAreDropped() throws {
+        let roi = PixelBox(x: 0, y: 524, width: 1530, height: 524)
+        let pts = [1200.0, 800, 400, 100, 45, 13].enumerated().map { i, x in
+            BallObservation(timestampSec: Double(i) / 60, px: Vec2(x, 800), mat: .zero, areaPx: 2000)
+        }
+        let kept = BallTracker.clearOfEdges(pts, roi: roi, ballRadiusPx: 26.6)
+        XCTAssertEqual(kept.map(\.px.x), [1200, 800, 400, 100, 45])
+        // And on the real putts: every edge point found, the rest kept.
+        let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("fixtures/real-shots/2026-12-16-build59")
+        var dropped = 0
+        for f in try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) where f.pathExtension == "json" {
+            let b = try ShotBundle.decode(Data(contentsOf: f))
+            let kept = BallTracker.clearOfEdges(b.report.points, roi: b.roi, ballRadiusPx: b.ballRadiusPx)
+            XCTAssertTrue(kept.allSatisfy { $0.px.x >= 1.5 * b.ballRadiusPx }, f.lastPathComponent)
+            // The last one or two sightings only (slow putts end with two near the edge).
+            XCTAssertLessThanOrEqual(b.report.points.count - kept.count, 2, f.lastPathComponent)
+            dropped += b.report.points.count - kept.count
+        }
+        XCTAssertGreaterThanOrEqual(dropped, 12)
     }
 
     /// The owner's real putts from build 30: hard ones were rejected ("timing uneven") because

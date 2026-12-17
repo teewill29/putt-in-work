@@ -489,6 +489,18 @@ public final class BallTracker {
         (points.map { $0.mat.x - address.mat.x }.max() ?? 0) < 2 * Ball.radiusM
     }
 
+    /// Points whose blob may be cut off by the edge of the picture (or the tracking band): the
+    /// part still in view pulls the center back toward the middle. Build 59 (owner's Dec 16
+    /// 19:06 session): the last sighting of nearly every putt sat 12–29 px from the left edge,
+    /// half a ball, which made the ball look as if it braked hard at the end of the track and
+    /// inflated the fitted roll (up to 9 % too far).
+    public static func clearOfEdges(_ points: [BallObservation], roi: PixelBox, ballRadiusPx: Double) -> [BallObservation] {
+        let m = 1.5 * ballRadiusPx
+        let x0 = Double(roi.x) + m, x1 = Double(roi.x + roi.width) - m
+        let y0 = Double(roi.y) + m, y1 = Double(roi.y + roi.height) - m
+        return points.filter { $0.px.x >= x0 && $0.px.x <= x1 && $0.px.y >= y0 && $0.px.y <= y1 }
+    }
+
     /// Where a ball may sit at address: between (or just beside) the lines, behind the first mark.
     private func isStartSpot(_ m: Vec2) -> Bool {
         m.y >= markY0 - 0.03 && m.y <= markY1 + 0.03 && m.x <= markX0 + 0.05 && m.x >= zoneX0
@@ -673,7 +685,8 @@ public final class BallTracker {
             return .lost
         }
         var report = ShotReport(address: address, points: pts, measurement: nil, rejection: nil)
-        let inCalibrated = pts.filter { $0.mat.x <= markX1 + config.fitBeyondMarksM }
+        let clear = Self.clearOfEdges(pts, roi: roi, ballRadiusPx: ballRadiusPx)
+        let inCalibrated = (clear.count >= ShotFit.minPoints ? clear : pts).filter { $0.mat.x <= markX1 + config.fitBeyondMarksM }
         switch ShotFit.fit(points: inCalibrated.count >= ShotFit.minPoints ? inCalibrated : pts, address: address?.mat) {
         case .success(let m): report.measurement = m
         case .failure(let e): report.rejection = e.description

@@ -103,6 +103,11 @@ public enum ShotFit {
     /// about 0.5): a fitted "roll" deceleration above it is still the skid. Build 52's firm putts
     /// (above about 7 mph) skid through the whole ~1 m in view, at 3.3–5.8 m/s².
     public static let maxRollDecelMps2 = 1.0
+    /// Roll speed ÷ the skid parabola's speed at the address, on the owner's putts where both were
+    /// seen: 0.65–0.72, mean 0.69 over 24 putts of 2.3–3.6 m/s (builds 30–59), a little under the
+    /// 5/7 a ball launched without spin would give (the putter's loft adds a touch of backspin).
+    /// Used when the ball skidded the whole time it was in view.
+    public static let observedRollFraction = 0.69
 
     public static func fit(points raw: [BallObservation], address: Vec2?) -> Result<ShotMeasurement, PuttError> {
         let pts = raw.sorted { $0.timestampSec < $1.timestampSec }
@@ -243,17 +248,19 @@ public enum ShotFit {
             rollEquivalent = (vRoll * vRoll + 2 * aRoll * max(sRoll, 0)).squareRoot()
         } else if !fit.isLinear, !rollBelievable {
             // Skidding the whole time it was in view (firm putts, or the view ended early). The
-            // parabola is the skid, so its speed at the address is the launch speed. Before build
-            // 53 this branch was missing and the skid parabola was read as the roll: firm putts
-            // rolled out about twice as far as they should. The ball rolls once it has slowed to
-            // 5/7 of launch, s_c = (v_L² − v_R²)/(2·a_skid) along, so
-            // v_eq² = v_R² + 2·a_roll·s_c = v_R²·(1 + (49/25 − 1)·a_roll/a_skid).
+            // parabola is the skid (v_S at the address). Before build 58 this branch was missing
+            // and the skid parabola was read as the roll: firm putts rolled out about twice as far
+            // as they should. The ball rolls once it has slowed to v_R = observedRollFraction·v_S
+            // (the owner's putts where the roll was seen), s_c = (v_S² − v_R²)/(2·a_skid) along, so
+            // v_eq² = v_R² + 2·a_roll·s_c. Shown launch = v_R × 7/5, as for putts with a seen roll.
             let aSkid = fit.a1
-            let vRoll = speed * rollFraction
-            rollEquivalent = vRoll * (1 + (1 / (rollFraction * rollFraction) - 1) * nominalDecelMps2 / aSkid).squareRoot()
+            let vSkid = speed
+            let vRoll = vSkid * observedRollFraction
+            rollEquivalent = (vRoll * vRoll + nominalDecelMps2 * (vSkid * vSkid - vRoll * vRoll) / aSkid).squareRoot()
             rollSpeed = vRoll
+            speed = vRoll / rollFraction
             skidDecel = aSkid
-            skidSec = (speed - vRoll) / aSkid
+            skidSec = (vSkid - vRoll) / aSkid
         } else {
             // Every real putt launches skidding (all the owner's putts fast enough to show it do):
             // on slow or noisy putts it's over before the first usable point. The ball then rolled
