@@ -4,32 +4,71 @@ import SceneKit
 /// The flagstick (owner's reference photo, builds 70–72): a varnished wooden stick with brass
 /// ferrules and a black tip into the cup, and a two-tier pennant, yellow over black, that
 /// flutters in a breeze. Build 72 dresses it in the photo itself: the pennant cut out of it
-/// (crest painted out) as the cloth, and its wood grain wrapped round the shaft. The wind only moves the flag: on a putting green it does nothing
-/// measurable to the ball, so the physics ignores it.
+/// (crest painted out) as the cloth, and its wood grain wrapped round the shaft. Build 72
+/// adds the owner's second photo: a white flag with a black hem and sleeve on a lighter stick
+/// with black ferrules. Each course flies one of the two. The wind only moves the flag: on a
+/// putting green it does nothing measurable to the ball, so the physics ignores it.
 @MainActor
 enum Flagstick {
     static let heightM = 2.13
-    static let flagWidthM = 0.5
-    static let flagHeightM = 0.52
+
+    struct Part { var from: Double; var to: Double; var radius: Double; var color: NSColor; var rough: Double; var metal: Double; var wood = false }
+
+    /// One flag and stick, both from the owner's photos.
+    struct Design {
+        var pennant: String
+        var wood: String
+        var flagWidthM: Double
+        var flagHeightM: Double
+        var parts: [Part]
+    }
+
+    private static let r = 0.0085
+    private static let black = NSColor(white: 0.06, alpha: 1)
+    private static let brass = NSColor(calibratedRed: 0.78, green: 0.60, blue: 0.24, alpha: 1)
+    private static let oak = NSColor(calibratedRed: 0.60, green: 0.33, blue: 0.12, alpha: 1)
+
+    static let designs: [Design] = [
+        // 0: yellow-over-black pennant, dark wood, brass ferrules.
+        Design(pennant: "flag-pennant", wood: "flag-wood", flagWidthM: 0.5, flagHeightM: 0.52, parts: [
+            Part(from: 0, to: 0.22, radius: r * 0.8, color: black, rough: 0.5, metal: 0),
+            Part(from: 0.22, to: 0.30, radius: r * 1.08, color: brass, rough: 0.3, metal: 1),
+            Part(from: 0.30, to: heightM - 0.50, radius: r, color: oak, rough: 0.45, metal: 0, wood: true),
+            Part(from: heightM - 0.50, to: heightM - 0.43, radius: r * 1.05, color: brass, rough: 0.3, metal: 1),
+            Part(from: heightM - 0.43, to: heightM, radius: r * 0.45, color: black, rough: 0.5, metal: 0),
+        ]),
+        // 1: white flag, black hem and sleeve (20 x 15 in), light wood, black ferrules, a long
+        // black rod down into the cup (proportions measured off the photo).
+        Design(pennant: "flag-white", wood: "flag-wood-light", flagWidthM: 0.51, flagHeightM: 0.40, parts: [
+            Part(from: 0, to: 0.40, radius: r * 0.55, color: black, rough: 0.5, metal: 0),
+            Part(from: 0.40, to: 0.49, radius: r * 1.08, color: black, rough: 0.4, metal: 0),
+            Part(from: 0.49, to: 1.56, radius: r, color: oak, rough: 0.45, metal: 0, wood: true),
+            Part(from: 1.56, to: 1.68, radius: r * 1.08, color: black, rough: 0.4, metal: 0),
+            Part(from: 1.68, to: heightM, radius: r * 0.55, color: black, rough: 0.5, metal: 0),
+        ]),
+    ]
+
+    /// Which flag a green flies: fixed per course so a hole always looks the same.
+    static func designIndex(forGreenID id: String, seed: UInt64?) -> Int {
+        let l = id.lowercased()
+        if l.contains("ridge") || l.contains("meadow") { return 0 }
+        if l.contains("hollow") { return 1 }
+        if l.hasPrefix("course-") { return Int((seed ?? 0) % UInt64(designs.count)) }
+        return 1
+    }
 
     /// `root` goes on the cup; turn `wind` about y to set which way the flag blows.
-    static func build() -> (root: SCNNode, wind: SCNNode) {
+    static func build(design index: Int = 0) -> (root: SCNNode, wind: SCNNode) {
+        let d = designs[designs.indices.contains(index) ? index : 0]
+        let flagWidthM = d.flagWidthM
+        let flagHeightM = d.flagHeightM
         let root = SCNNode()
-        let r = 0.0085
-        // Shaft: black tip, brass ferrule, wood, brass ferrule, thin black rod for the flag.
-        let parts: [(from: Double, to: Double, radius: Double, color: NSColor, rough: Double, metal: Double)] = [
-            (0, 0.22, r * 0.8, NSColor(white: 0.06, alpha: 1), 0.5, 0),
-            (0.22, 0.30, r * 1.08, NSColor(calibratedRed: 0.78, green: 0.60, blue: 0.24, alpha: 1), 0.3, 1),
-            (0.30, heightM - 0.50, r, NSColor(calibratedRed: 0.60, green: 0.33, blue: 0.12, alpha: 1), 0.45, 0),
-            (heightM - 0.50, heightM - 0.43, r * 1.05, NSColor(calibratedRed: 0.78, green: 0.60, blue: 0.24, alpha: 1), 0.3, 1),
-            (heightM - 0.43, heightM, r * 0.45, NSColor(white: 0.06, alpha: 1), 0.5, 0),
-        ]
-        for p in parts {
+        for p in d.parts {
             let cyl = SCNCylinder(radius: CGFloat(p.radius), height: CGFloat(p.to - p.from))
             cyl.radialSegmentCount = 16
             let m = SCNMaterial()
             m.lightingModel = .physicallyBased
-            if p.metal == 0, p.radius == r, let wood = Scenery.photo("flag-wood") {
+            if p.wood, let wood = Scenery.photo(d.wood) {
                 m.diffuse.contents = wood
                 m.diffuse.wrapT = .repeat
                 m.diffuse.contentsTransform = SCNMatrix4MakeScale(1, CGFloat((p.to - p.from) / 1.1), 1)
@@ -52,7 +91,7 @@ enum Flagstick {
         plane.heightSegmentCount = 10
         let m = SCNMaterial()
         m.lightingModel = .lambert
-        let tex: NSImage = Scenery.photo("flag-pennant", ext: "png") ?? pennant()
+        let tex: NSImage = Scenery.photo(d.pennant, ext: "png") ?? pennant()
         m.diffuse.contents = tex
         // A little self-light so the shaded side never goes black on the TV (build 38).
         m.emission.contents = tex

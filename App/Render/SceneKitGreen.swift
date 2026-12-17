@@ -24,6 +24,7 @@ final class SceneKitGreen: GreenRenderer {
     private let cupNode = SCNNode()
     private let flagNode = SCNNode()
     private var flagWind = SCNNode()
+    private var flagDesign = -1
     private let aimNode = SCNNode()
     private var terrain: SCNNode?
     private var gridNode: SCNNode?
@@ -250,11 +251,9 @@ final class SceneKitGreen: GreenRenderer {
         cupNode.addChildNode(decal)
         scene.rootNode.addChildNode(cupNode)
 
-        // Flagstick 7 ft: wooden stick, brass ferrules, a yellow-over-black pennant waving in the
-        // green's breeze (Flagstick.swift).
-        let stick = Flagstick.build()
-        flagNode.addChildNode(stick.root)
-        flagWind = stick.wind
+        // Flagstick 7 ft, from the owner's photos, the flag waving in the green's breeze
+        // (Flagstick.swift). Each course flies its own design; load() swaps it.
+        setFlag(design: 0)
         scene.rootNode.addChildNode(flagNode)
 
         // Aim marker (owner, after build 45, like GSPro): a thin white pole stuck in the green at
@@ -268,6 +267,15 @@ final class SceneKitGreen: GreenRenderer {
         foot.geometry!.firstMaterial = Self.unlit(NSColor(white: 1, alpha: 0.95))
         aimNode.addChildNode(foot)
         scene.rootNode.addChildNode(aimNode)
+    }
+
+    private func setFlag(design i: Int) {
+        guard i != flagDesign else { return }
+        flagDesign = i
+        flagNode.childNodes.forEach { $0.removeFromParentNode() }
+        let stick = Flagstick.build(design: i)
+        flagNode.addChildNode(stick.root)
+        flagWind = stick.wind
     }
 
     /// The course's sky, haze and light (realistic look only).
@@ -301,6 +309,7 @@ final class SceneKitGreen: GreenRenderer {
         newGreen = true
         cameraPlaced = false
         if Scenery.realistic { applyLook(Scenery.lookIndex(forGreenID: id, seed: g.seed)) }
+        setFlag(design: Flagstick.designIndex(forGreenID: id, seed: g.seed))
         flagWind.eulerAngles.y = CGFloat(Flagstick.windYaw(seed: g.seed))
         let t = buildTerrain(g)
         scene.rootNode.addChildNode(t.node)
