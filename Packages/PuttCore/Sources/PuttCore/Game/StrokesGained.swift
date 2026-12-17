@@ -31,7 +31,7 @@ public struct PuttingBaseline: Sendable {
 }
 
 /// A round's putting numbers (SPEC.md "18 holes": strokes gained at the end of a round).
-public struct RoundSummary: Sendable, Codable {
+public struct RoundSummary: Sendable, Codable, Equatable {
     public struct Band: Sendable, Equatable, Codable {
         public var label: String
         public var loM: Double

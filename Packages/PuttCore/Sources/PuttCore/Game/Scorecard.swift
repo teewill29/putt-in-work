@@ -18,7 +18,7 @@ public struct Scorecard: Sendable, Equatable {
         }
     }
 
-    public struct Hole: Sendable, Equatable {
+    public struct Hole: Sendable, Equatable, Codable {
         public var number: Int
         public var par: Int
         /// First putt, start to cup.
