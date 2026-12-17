@@ -6,8 +6,9 @@ import SceneKit
 /// (1.5 m off the green, so they never matter to play) and a ring of 3D trees well back from
 /// the green. Placed from the green's seed, so a saved course looks the same every time.
 /// Cheap on purpose (Iris Plus 650): low-poly, no shadows cast, one flattened node for the trees.
+@MainActor
 enum Surroundings {
-    static func build(green g: Green, baseHeight: Double, groundHeight: (Vec2) -> Double) -> SCNNode {
+    static func build(green g: Green, baseHeight: Double, groundHeight: (Vec2) -> Double, realistic: Bool = false) -> SCNNode {
         let root = SCNNode()
         var rng = SplitMix64(seed: (g.seed ?? 7) &+ 0x5EED)
         func uniform(_ a: Double, _ b: Double) -> Double {
@@ -38,8 +39,12 @@ enum Surroundings {
             let inside = reach.allSatisfy { $0.x > lo.x + 0.2 && $0.x < hi.x - 0.2 && $0.y > lo.y + 0.2 && $0.y < hi.y - 0.2 }
             guard inside, g.nearestEdgePoint(to: c).distanceM > 1.45 + 1.2 * r else { continue }
             angles.append(a)
-            root.addChildNode(bunker(center: c, radiusM: r, along: along, seed: rng.next(), groundHeight: groundHeight))
+            root.addChildNode(bunker(center: c, radiusM: r, along: along, seed: rng.next(), groundHeight: groundHeight,
+                                     realistic: realistic))
         }
+
+        // The realistic look has its own trees (Scenery.vegetation).
+        if realistic { return root }
 
         // Trees: a loose ring well outside the drawn ground.
         let half = max(hi.x - lo.x, hi.y - lo.y) / 2
@@ -104,18 +109,24 @@ enum Surroundings {
 
     /// A sand patch draped on the ground: an irregular oval, darker toward its lip.
     private static func bunker(center c: Vec2, radiusM r: Double, along t: Vec2, seed: UInt64,
-                               groundHeight: (Vec2) -> Double) -> SCNNode {
+                               groundHeight: (Vec2) -> Double, realistic: Bool) -> SCNNode {
         var rng = SplitMix64(seed: seed)
         func phase() -> Double { Double(rng.next() % 6283) / 1000 }
         let p2 = phase(), p3 = phase(), p5 = phase()
         let stretch = 1.35 + Double(rng.next() % 30) / 100
         let tn = t.normalized, nn = Vec2(-tn.y, tn.x)
         let rings = 7, segs = 40
-        var verts: [SCNVector3] = [], normals: [SCNVector3] = [], colorData: [Float] = []
+        var verts: [SCNVector3] = [], normals: [SCNVector3] = [], colorData: [Float] = [], uv: [CGPoint] = []
         func addVertex(_ p: Vec2, _ shade: Double) {
             verts.append(SCNVector3(CGFloat(-p.y), CGFloat(groundHeight(p) + 0.012), CGFloat(-p.x)))
             normals.append(SCNVector3(0, 1, 0))
-            colorData += [Float(0.88 * shade), Float(0.80 * shade), Float(0.60 * shade)]
+            uv.append(CGPoint(x: p.x / 1.5, y: p.y / 1.5))
+            // Realistic: the sand texture carries the color; the vertices only shade it.
+            if realistic {
+                colorData += [Float(shade), Float(shade), Float(shade)]
+            } else {
+                colorData += [Float(0.88 * shade), Float(0.80 * shade), Float(0.60 * shade)]
+            }
         }
         addVertex(c, 1)
         for k in 1...rings {
@@ -149,9 +160,16 @@ enum Surroundings {
                                             semantic: .color, vectorCount: verts.count, usesFloatComponents: true,
                                             componentsPerVector: 3, bytesPerComponent: MemoryLayout<Float>.size,
                                             dataOffset: 0, dataStride: 3 * MemoryLayout<Float>.size)
-        let geo = SCNGeometry(sources: [SCNGeometrySource(vertices: verts), SCNGeometrySource(normals: normals), colorSource],
+        let geo = SCNGeometry(sources: [SCNGeometrySource(vertices: verts), SCNGeometrySource(normals: normals), colorSource,
+                                        SCNGeometrySource(textureCoordinates: uv)],
                               elements: [SCNGeometryElement(indices: idx, primitiveType: .triangles)])
         let m = lambert(.white)
+        if realistic {
+            m.diffuse.contents = Scenery.image("sand") { ProcGen.sand() }
+            m.diffuse.wrapS = .repeat
+            m.diffuse.wrapT = .repeat
+            m.diffuse.mipFilter = .linear
+        }
         geo.materials = [m]
         let node = SCNNode(geometry: geo)
         node.castsShadow = false

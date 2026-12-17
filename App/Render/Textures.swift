@@ -44,6 +44,7 @@ enum Textures {
     static func grass() -> (albedo: CGImage, normal: CGImage) {
         if let c = grassCache { return c }
         let n = 512
+        let realistic = Scenery.realistic
         let fine = Noise(period: 256, seed: 11), mid = Noise(period: 16, seed: 23), coarse = Noise(period: 4, seed: 37)
         var hgt = [Double](repeating: 0, count: n * n)
         var px = [UInt8](repeating: 255, count: n * n * 4)
@@ -57,10 +58,11 @@ enum Textures {
                 let c = coarse.value(u * 4, v * 4)
                 let t = 0.5 * blade + 0.08 * grain + 0.25 * m + 0.17 * c
                 hgt[y * n + x] = 0.85 * blade + 0.15 * grain
-                // Turf greens: darker blue-green to lighter yellow-green.
-                let r = 0.16 + 0.12 * t + 0.04 * (c - 0.5)
-                let g = 0.36 + 0.20 * t
-                let b = 0.11 + 0.06 * t
+                // Turf greens: darker blue-green to lighter yellow-green. The realistic look's
+                // palette is less saturated, nearer real bentgrass under sun.
+                let r = realistic ? 0.25 + 0.13 * t + 0.05 * (c - 0.5) : 0.16 + 0.12 * t + 0.04 * (c - 0.5)
+                let g = realistic ? 0.39 + 0.19 * t : 0.36 + 0.20 * t
+                let b = realistic ? 0.13 + 0.06 * t : 0.11 + 0.06 * t
                 let i = (y * n + x) * 4
                 px[i] = UInt8(max(0, min(255, r * 255)))
                 px[i + 1] = UInt8(max(0, min(255, g * 255)))
@@ -242,7 +244,8 @@ enum Textures {
 
     /// Mowing stripes, collar and rough as a tint over the terrain's extent (multiply).
     /// Green frame `lo`…`hi` maps to the whole image; image row 0 is `hi.y` (texture v = 0 at the top).
-    static func overlay(for green: Green, lo: Vec2, hi: Vec2, stripeAngleRad: Double, pixelsPerM: Double = 48) -> NSImage {
+    static func overlay(for green: Green, lo: Vec2, hi: Vec2, stripeAngleRad: Double, pixelsPerM: Double = 48,
+                        realistic: Bool = false) -> NSImage {
         let w = Int(((hi.x - lo.x) * pixelsPerM).rounded(.up)), h = Int(((hi.y - lo.y) * pixelsPerM).rounded(.up))
         return image(max(w, 2), max(h, 2)) { c in
             func pt(_ p: Vec2) -> CGPoint { CGPoint(x: (p.x - lo.x) * pixelsPerM, y: (p.y - lo.y) * pixelsPerM) }
@@ -253,10 +256,13 @@ enum Textures {
                 path.closeSubpath()
             }
             // Rough.
-            c.setFillColor(NSColor(calibratedRed: 0.60, green: 0.74, blue: 0.42, alpha: 1).cgColor)
+            // (Realistic: matches the middle of the rolling ground's variation, so the two meet quietly.)
+            c.setFillColor(realistic ? NSColor(calibratedRed: 0.76, green: 0.76, blue: 0.70, alpha: 1).cgColor
+                                     : NSColor(calibratedRed: 0.60, green: 0.74, blue: 0.42, alpha: 1).cgColor)
             c.fill(CGRect(x: 0, y: 0, width: w, height: h))
             // Collar: about 0.9 m of fringe around the green, slightly softer edge.
-            c.setStrokeColor(NSColor(calibratedRed: 0.80, green: 0.90, blue: 0.64, alpha: 1).cgColor)
+            c.setStrokeColor(realistic ? NSColor(calibratedRed: 0.88, green: 0.92, blue: 0.78, alpha: 1).cgColor
+                                       : NSColor(calibratedRed: 0.80, green: 0.90, blue: 0.64, alpha: 1).cgColor)
             c.setLineJoin(.round)
             c.setLineWidth(CGFloat(1.8 * pixelsPerM))
             c.addPath(path)

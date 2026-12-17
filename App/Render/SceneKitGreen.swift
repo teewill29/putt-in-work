@@ -28,6 +28,8 @@ final class SceneKitGreen: GreenRenderer {
     private var trail: SCNNode?
     private var floorNode = SCNNode()
     private var surroundings: SCNNode?
+    /// The realistic look's ground around the green (the camera stays above it).
+    private var outerHeight: ((Vec2) -> Double)?
     private var green: Green?
     private var greenID = ""
     private var ballPos = Vec2.zero
@@ -151,9 +153,10 @@ final class SceneKitGreen: GreenRenderer {
         scnView.rendersContinuously = false
         scnView.allowsCameraControl = false
         scnView.backgroundColor = NSColor(calibratedRed: 0.55, green: 0.72, blue: 0.92, alpha: 1)
-        let sky = Textures.sky()
+        let sky: Any = Scenery.realistic ? (Scenery.sky() as Any) : (Textures.sky() as Any)
         scene.background.contents = sky
         scene.lightingEnvironment.contents = sky
+        if Scenery.realistic { Scenery.applyAtmosphere(to: scene) }
         scene.lightingEnvironment.intensity = 1.0  // the ball only: turf is Lambert
 
         let cam = SCNCamera()
@@ -191,7 +194,9 @@ final class SceneKitGreen: GreenRenderer {
         sun.eulerAngles = SCNVector3(-0.61, 0.9, 0)
         scene.rootNode.addChildNode(sun)
 
-        // Distant rough and a ring of trees on the horizon.
+        // Distant rough and a ring of trees on the horizon (simple look; the realistic one builds
+        // its ground, trees and backdrop per green in load()).
+        if !Scenery.realistic {
         let floor = SCNFloor()
         floor.reflectivity = 0
         let fm = Self.turfMaterial(tint: NSColor(calibratedRed: 0.60, green: 0.74, blue: 0.42, alpha: 1), tileM: 1.5)
@@ -213,6 +218,7 @@ final class SceneKitGreen: GreenRenderer {
         treeNode.position = SCNVector3(0, 10, 0)
         treeNode.renderingOrder = -10
         scene.rootNode.addChildNode(treeNode)
+        }
 
         // Ball: white, dimpled, a soft sheen.
         let sphere = SCNSphere(radius: CGFloat(Ball.radiusM))
@@ -294,7 +300,17 @@ final class SceneKitGreen: GreenRenderer {
         terrain = t.node
         floorNode.position = SCNVector3(0, CGFloat(t.baseHeight - 0.02), 0)
         surroundings?.removeFromParentNode()
-        let around = Surroundings.build(green: g, baseHeight: t.baseHeight - 0.02, groundHeight: t.groundHeight)
+        let around = Surroundings.build(green: g, baseHeight: t.baseHeight - 0.02, groundHeight: t.groundHeight,
+                                        realistic: Scenery.realistic)
+        if Scenery.realistic {
+            let outer = Scenery.outerGround(green: g, baseHeight: t.baseHeight)
+            around.addChildNode(outer.node)
+            around.addChildNode(Scenery.vegetation(green: g, height: outer.height))
+            around.addChildNode(Scenery.backdrop(baseHeight: t.baseHeight))
+            outerHeight = outer.height
+        } else {
+            outerHeight = nil
+        }
         scene.rootNode.addChildNode(around)
         surroundings = around
         gridNode = nil
@@ -635,7 +651,7 @@ final class SceneKitGreen: GreenRenderer {
         }
         // Never under the turf (the camera rises over a ridge behind the ball).
         let eye2 = Vec2(-eyeW.z, -eyeW.x)
-        eyeW.y = max(eyeW.y, hAt(eye2) + 0.3)
+        eyeW.y = max(eyeW.y, hAt(eye2) + 0.3, (outerHeight?(eye2) ?? -1000) + 0.5)
         let target = eyeW + f * 10
         // Where the camera ends up (it glides there): for markers drawn over the picture.
         overviewEye = eyeW
@@ -708,7 +724,8 @@ final class SceneKitGreen: GreenRenderer {
                                         SCNGeometrySource(textureCoordinates: uv0), SCNGeometrySource(textureCoordinates: uv1)],
                               elements: [SCNGeometryElement(indices: idx, primitiveType: .triangles)])
         let m = Self.turfMaterial(tint: nil, tileM: 1)
-        m.multiply.contents = Textures.overlay(for: g, lo: lo, hi: hi, stripeAngleRad: Double((g.seed ?? 0) % 628) / 100)
+        m.multiply.contents = Textures.overlay(for: g, lo: lo, hi: hi, stripeAngleRad: Double((g.seed ?? 0) % 628) / 100,
+                                               realistic: Scenery.realistic)
         m.multiply.mappingChannel = 1
         m.multiply.mipFilter = .linear
         m.isDoubleSided = false
@@ -898,7 +915,7 @@ final class SceneKitGreen: GreenRenderer {
         return node
     }
 
-    private static func turfMaterial(tint: NSColor?, tileM: Double) -> SCNMaterial {
+    static func turfMaterial(tint: NSColor?, tileM: Double) -> SCNMaterial {
         let (albedo, normal) = Textures.grass()
         let m = SCNMaterial()
         // Lambert: grass has no shine to speak of. (Physically based turf picked up a sky-blue

@@ -200,6 +200,8 @@ struct TVHUD: View {
 struct PlayPanel: View {
     @ObservedObject var play: PlayController
     var matStimpFt: Double?
+    /// Build 64's realistic scenery off, for a slow Mac (takes effect the next time the app opens).
+    @AppStorage("render.simple") private var simpleGraphics = false
 
     var body: some View {
         GroupBox {
@@ -221,6 +223,7 @@ struct PlayPanel: View {
                     Toggle("Slope grid (G)", isOn: $play.gridVisible)
                     Toggle("Sound (M)", isOn: $play.soundOn)
                     Slider(value: $play.soundVolume, in: 0...1).frame(width: 110).disabled(!play.soundOn)
+                    Toggle("Simple graphics (next launch)", isOn: $simpleGraphics)
                     Spacer()
                 }
                 HStack(spacing: 10) {
