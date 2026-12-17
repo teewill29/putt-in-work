@@ -287,7 +287,7 @@ final class SceneKitGreen: GreenRenderer {
         let sky = Scenery.skyImage(look)
         scene.background.contents = sky
         scene.lightingEnvironment.contents = sky
-        Scenery.applyAtmosphere(to: scene, haze: look.haze)
+        Scenery.applyAtmosphere(to: scene, haze: look.haze, panorama: look.panorama)
         if let l = sun.light {
             l.color = NSColor(calibratedRed: look.sun.0, green: look.sun.1, blue: look.sun.2, alpha: 1)
             l.intensity = CGFloat(look.sunIntensity)

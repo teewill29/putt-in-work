@@ -229,10 +229,12 @@ enum Scenery {
     // MARK: Scene pieces
 
     /// Fog fades the distance into the horizon's haze (the sky itself isn't fogged).
-    static func applyAtmosphere(to scene: SCNScene, haze h: (Double, Double, Double) = ProcGen.horizon) {
+    static func applyAtmosphere(to scene: SCNScene, haze h: (Double, Double, Double) = ProcGen.horizon, panorama: Bool = false) {
         scene.fogColor = NSColor(calibratedRed: h.0, green: h.1, blue: h.2, alpha: 1)
-        scene.fogStartDistance = 45
-        scene.fogEndDistance = 650
+        // A photo backdrop carries its own atmosphere; fog on the ground in front of it only
+        // washed the picture out (owner, build 74). Pushed past the ground's edge there.
+        scene.fogStartDistance = panorama ? 400 : 45
+        scene.fogEndDistance = panorama ? 1500 : 650
         scene.fogDensityExponent = 1
     }
 
