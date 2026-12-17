@@ -155,10 +155,16 @@ jobs:
 
       - name: Render the green to PNGs (remote look check)
         continue-on-error: true
+        timeout-minutes: 9
         run: |
           mkdir -p snapshots
-          perl -e 'alarm 600; exec @ARGV' "$APP/Contents/MacOS/Putt In Work" --snapshots "$PWD/snapshots" \
-            || echo "snapshot run exited with $?"
+          # Hard cutoff (build 71 hung here and perl's alarm never landed): run it in the
+          # background, give it 7 minutes, then kill -9. The runner logs each shot as it starts.
+          "$APP/Contents/MacOS/Putt In Work" --snapshots "$PWD/snapshots" &
+          PID=$!
+          for i in $(seq 1 420); do kill -0 $PID 2>/dev/null || break; sleep 1; done
+          if kill -0 $PID 2>/dev/null; then echo "snapshot run still going after 7 min: killing it"; kill -9 $PID; fi
+          wait $PID || echo "snapshot run exited with $?"
           ls -la snapshots
 
       - uses: actions/upload-artifact@v4

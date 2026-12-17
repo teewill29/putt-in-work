@@ -84,46 +84,61 @@ enum Flagstick {
             root.addChildNode(n)
         }
 
-        // The flag: a finely divided plane from the stick outward (+x), waved in the vertex
-        // shader, the pennant shapes cut out of a texture.
-        let plane = SCNPlane(width: CGFloat(flagWidthM), height: CGFloat(flagHeightM))
-        plane.widthSegmentCount = 24
-        plane.heightSegmentCount = 10
+        // The flag: a grid from the stick outward (+x). It waves by morphing between four
+        // precomputed wave shapes (build 73; build 71's custom vertex shader hung CI's GPU), the
+        // weights animated round a circle so the wave travels out along the cloth.
+        let tex: NSImage = Scenery.photo(d.pennant, ext: "png") ?? pennant()
         let m = SCNMaterial()
         m.lightingModel = .lambert
-        let tex: NSImage = Scenery.photo(d.pennant, ext: "png") ?? pennant()
         m.diffuse.contents = tex
         // A little self-light so the shaded side never goes black on the TV (build 38).
         m.emission.contents = tex
         m.emission.intensity = 0.35
         m.isDoubleSided = true
         m.blendMode = .replace
-        m.setValue(NSNumber(value: Float(flagWidthM)), forKey: "flagWidth")
         m.shaderModifiers = [
-            .geometry: """
-            #pragma arguments
-            float flagWidth;
-            #pragma body
-            float u = clamp((_geometry.position.x + flagWidth * 0.5) / flagWidth, 0.0, 1.0);
-            float t = scn_frame.time;
-            float y = _geometry.position.y;
-            float a1 = u * 9.0 - t * 6.5 + y * 2.0;
-            float a2 = u * 17.0 - t * 10.0 + y * 5.0;
-            float amp = 0.05 * u;
-            _geometry.position.z += amp * sin(a1) + 0.4 * amp * sin(a2);
-            _geometry.position.y -= 0.035 * u * u;
-            float dz = 0.05 * (sin(a1) + 0.4 * sin(a2)) / flagWidth + amp * (9.0 * cos(a1) + 6.8 * cos(a2)) / flagWidth;
-            _geometry.normal = normalize(float3(-dz, 0.0, 1.0));
-            """,
             .fragment: """
             if (_output.color.a < 0.5) discard_fragment();
             _output.color.a = 1.0;
             """,
         ]
-        plane.materials = [m]
-        let flag = SCNNode(geometry: plane)
-        flag.position = SCNVector3(CGFloat(flagWidthM / 2), 0, 0)
+        let base = cloth(width: flagWidthM, height: flagHeightM, wave: { _, _ in 0 })
+        base.materials = [m]
+        // Targets carry √2 the amplitude and weights 1/√2, so the weights never sum past 1
+        // (the morpher's normalized mode: base + Σ w·(target − base)).
+        let k = 9.0, ky = 2.0, amp = 0.05 * 2.0.squareRoot()
+        let targets = [
+            cloth(width: flagWidthM, height: flagHeightM, wave: { u, y in amp * u * sin(u * k + y * ky) }),
+            cloth(width: flagWidthM, height: flagHeightM, wave: { u, y in amp * u * cos(u * k + y * ky) }),
+            cloth(width: flagWidthM, height: flagHeightM, wave: { u, y in -amp * u * sin(u * k + y * ky) }),
+            cloth(width: flagWidthM, height: flagHeightM, wave: { u, y in -amp * u * cos(u * k + y * ky) }),
+        ]
+        let morpher = SCNMorpher()
+        morpher.calculationMode = .normalized
+        morpher.targets = targets
+        let flag = SCNNode(geometry: base)
+        flag.morpher = morpher
         flag.castsShadow = true
+        // sin(a - wt) = sin(a)cos(wt) - cos(a)sin(wt): the four non-negative weights.
+        let period = 0.95, steps = 24
+        for i in 0..<4 {
+            let anim = CAKeyframeAnimation(keyPath: "morpher.weights[\(i)]")
+            anim.values = (0...steps).map { j -> NSNumber in
+                let th = 2 * Double.pi * Double(j) / Double(steps)
+                let w: Double
+                switch i {
+                case 0: w = max(0, cos(th))
+                case 1: w = max(0, -sin(th))
+                case 2: w = max(0, -cos(th))
+                default: w = max(0, sin(th))
+                }
+                return NSNumber(value: w / 2.0.squareRoot())
+            }
+            anim.duration = period
+            anim.repeatCount = .infinity
+            anim.isRemovedOnCompletion = false
+            flag.addAnimation(SCNAnimation(caAnimation: anim), forKey: "wave\(i)")
+        }
 
         let wind = SCNNode()
         wind.position = SCNVector3(0, CGFloat(heightM - 0.03 - flagHeightM / 2), 0)
@@ -138,6 +153,38 @@ enum Flagstick {
         ])))
         root.addChildNode(wind)
         return (root, wind)
+    }
+
+    /// The cloth as a grid, stick edge at x = 0, droop toward the fly end, plus `wave(u, y)` in z
+    /// (u = 0 at the stick, 1 at the fly; y in meters). Texture v = 0 at the top.
+    private static func cloth(width w: Double, height h: Double, wave: (Double, Double) -> Double) -> SCNGeometry {
+        let nx = 24, ny = 10
+        var pos: [SCNVector3] = [], nrm: [SCNVector3] = [], uv: [CGPoint] = []
+        for j in 0...ny {
+            for i in 0...nx {
+                let u = Double(i) / Double(nx)
+                let y = h / 2 - h * Double(j) / Double(ny)
+                let z = wave(u, y)
+                pos.append(SCNVector3(CGFloat(u * w), CGFloat(y - 0.035 * u * u), CGFloat(z)))
+                // Normal from the slope of the wave, by finite differences.
+                let e = 1e-3
+                let dzdx = (wave(min(1, u + e), y) - wave(max(0, u - e), y)) / ((min(1, u + e) - max(0, u - e)) * w)
+                let dzdy = (wave(u, y + e) - wave(u, y - e)) / (2 * e)
+                let len = (dzdx * dzdx + dzdy * dzdy + 1).squareRoot()
+                nrm.append(SCNVector3(CGFloat(-dzdx / len), CGFloat(-dzdy / len), CGFloat(1 / len)))
+                uv.append(CGPoint(x: u, y: Double(j) / Double(ny)))
+            }
+        }
+        var idx: [Int32] = []
+        for j in 0..<ny {
+            for i in 0..<nx {
+                let a = Int32(j * (nx + 1) + i), b = a + 1, c = a + Int32(nx + 1), d = c + 1
+                idx += [a, c, b, b, c, d]
+            }
+        }
+        return SCNGeometry(sources: [SCNGeometrySource(vertices: pos), SCNGeometrySource(normals: nrm),
+                                     SCNGeometrySource(textureCoordinates: uv)],
+                           elements: [SCNGeometryElement(indices: idx, primitiveType: .triangles)])
     }
 
     /// Wind direction for a green: steady per green (from its seed), so a hole always looks

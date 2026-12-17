@@ -12,22 +12,29 @@ enum SnapshotRunner {
         let dir = URL(fileURLWithPath: args[i + 1], isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var log: [String] = []
+        /// Logged as it happens (stderr and log.txt), so a hang shows where it stopped.
+        func note(_ line: String) {
+            log.append(line)
+            FileHandle.standardError.write((line + "\n").data(using: .utf8)!)
+            try? log.joined(separator: "\n").write(to: dir.appendingPathComponent("log.txt"), atomically: true, encoding: .utf8)
+        }
         let r = SceneKitGreen()
         r.animatesCamera = false
 
         func save(_ name: String, size: CGSize = CGSize(width: 1920, height: 1080), jpeg: Bool = false) {
+            FileHandle.standardError.write("drawing \(name)\n".data(using: .utf8)!)
             let (img, how) = r.snapshot(size: size)
             guard let img, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
                   let data = jpeg ? rep.representation(using: .jpeg, properties: [.compressionFactor: 0.8])
                                   : rep.representation(using: .png, properties: [:]) else {
-                log.append("\(name): failed (\(how))")
+                note("\(name): failed (\(how))")
                 return
             }
             do {
                 try data.write(to: dir.appendingPathComponent(name + (jpeg ? ".jpg" : ".png")))
-                log.append("\(name): ok (\(how))")
+                note("\(name): ok (\(how))")
             } catch {
-                log.append("\(name): write failed \(error)")
+                note("\(name): write failed \(error)")
             }
         }
 
@@ -43,6 +50,7 @@ enum SnapshotRunner {
 
         /// The green as it is now with a SwiftUI TV screen over it, as a JPEG.
         func composite(_ name: String, _ view: AnyView) {
+            FileHandle.standardError.write("drawing \(name)\n".data(using: .utf8)!)
             let (scene, how) = r.snapshot(size: CGSize(width: 1920, height: 1080))
             // Drawn through AppKit, not ImageRenderer: ImageRenderer's Metal path aborts on CI's
             // virtual GPU running the x86_64 build ("Target device architecture is nil", build 45).
@@ -57,7 +65,7 @@ enum SnapshotRunner {
                 overlay = img
             }
             guard let scene, let overlay else {
-                log.append("\(name): failed (\(how), overlay \(overlay == nil ? "missing" : "ok"))")
+                note("\(name): failed (\(how), overlay \(overlay == nil ? "missing" : "ok"))")
                 return
             }
             let out = NSImage(size: NSSize(width: 1920, height: 1080))
@@ -68,9 +76,9 @@ enum SnapshotRunner {
             if let tiff = out.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
                let jpg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.85]) {
                 try? jpg.write(to: dir.appendingPathComponent(name + ".jpg"))
-                log.append("\(name): ok (\(how))")
+                note("\(name): ok (\(how))")
             } else {
-                log.append("\(name): could not encode")
+                note("\(name): could not encode")
             }
             // Keep the log on disk as we go, so a crash still leaves it.
             try? log.joined(separator: "\n").write(to: dir.appendingPathComponent("log.txt"), atomically: true, encoding: .utf8)
@@ -80,7 +88,7 @@ enum SnapshotRunner {
         let small = CGSize(width: 960, height: 540)
         for (ci, entry) in PlayController.courses.enumerated() {
             guard let data = try? Data(contentsOf: entry.url), let course = try? Course.decoded(data) else {
-                log.append("\(entry.name): could not load")
+                note("\(entry.name): could not load")
                 continue
             }
             for (hi, hole) in course.holes.enumerated() {
@@ -107,7 +115,7 @@ enum SnapshotRunner {
                     line += String(format: " · read: plays like %.1f ft, aim %.1f in %@", Units.feet(fromMeters: read.feelM),
                                    Units.inches(fromMeters: abs(read.aimOffsetM)), read.aimOffsetM >= 0 ? "left" : "right")
                 }
-                log.append(line)
+                note(line)
             }
         }
         // The TV screens last: the green shots are already saved if drawing SwiftUI fails here.
@@ -194,7 +202,7 @@ enum SnapshotRunner {
             composite("screen-scorecard-final", card(stats: false))
             composite("screen-statistics", card(stats: true))
             let sum = RoundSummary(round: round)
-            log.append(String(format: "scripted round: %d putts, %+d, SG %+.1f, 3-putts %d", sum.strokes, round.toPar,
+            note(String(format: "scripted round: %d putts, %+d, SG %+.1f, 3-putts %d", sum.strokes, round.toPar,
                               sum.strokesGained, sum.threePutts))
 
             // Stats screen: the scripted round as a player's history (seven rounds, a stroke or two apart).
