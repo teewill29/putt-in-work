@@ -511,9 +511,16 @@ final class SceneKitGreen: GreenRenderer {
 
     // MARK: Camera
 
-    /// Behind the ball, 24° above it, pitched 10° down: the ball sits near the bottom of the
-    /// picture and the cup near the middle for short putts, higher for long ones, whatever the
-    /// distance. (Build 38's camera lost the ball off the bottom on a 14 ft putt with relief.)
+    /// Behind the ball and above it, like GSPro's putting view: the ball low in the picture and
+    /// the whole cup, flagstick and aim pole in view below the top HUD. The camera backs off until
+    /// they fit, so short putts are seen from farther back (build 58 cut the flag and pole off
+    /// behind the result banner). With a 7 ft stick that settles about 5 m back and 2 m up.
+    static let cameraElevationDeg = 24.0
+    /// Where things must sit on screen (fractions of the view, 0 = top/left).
+    static let ballScreenY = 0.80
+    static let topClearY = 0.21
+    static let sideClearX = 0.21
+
     private func placeCamera() {
         guard green != nil else { return }
         let toCup = cupPos - ballPos
@@ -521,19 +528,49 @@ final class SceneKitGreen: GreenRenderer {
         // putt was played from instead of swinging to a fixed direction (owner's hole 18 photo).
         if toCup.length < 0.3, cameraPlaced { return }
         cameraPlaced = true
-        let d = max(0.6, toCup.length)
         let u = toCup.length > 0.01 ? toCup / toCup.length : Vec2(1, 0)
-        let back = 1.6 + 0.06 * d
-        let up = back * tan(24 * Double.pi / 180)
-        let eye = ballPos - u * back
-        let eyeH = max(hAt(eye), hAt(ballPos)) + up
-        camera.position = SCNVector3(CGFloat(-eye.y), CGFloat(eyeH), CGFloat(-eye.x))
-        let ahead = eye + u * 10
-        let lookH = eyeH - 10 * tan(10 * Double.pi / 180)
+        let size = scnView.bounds.size
+        let aspect = size.width > 1 && size.height > 1 ? Double(size.width / size.height) : 16.0 / 9.0
+        let tanHalf = tan(20 * Double.pi / 180)
+        let elev = Self.cameraElevationDeg * Double.pi / 180
+        // Pitch so the ball lands at ballScreenY: it's that far below the optical axis.
+        let below = atan((2 * Self.ballScreenY - 1) * tanHalf)
+        let pitch = elev - below
+        let ballW = SIMD3<Double>(-ballPos.y, hAt(ballPos) + Ball.radiusM, -ballPos.x)
+        let fwd = SIMD3<Double>(-u.y, 0, -u.x)
+        let f = simd_normalize(fwd * cos(pitch) - SIMD3<Double>(0, sin(pitch), 0))
+        let r = simd_normalize(simd_cross(f, SIMD3<Double>(0, 1, 0)))
+        let up = simd_cross(r, f)
+        func world(_ p: Vec2, _ h: Double) -> SIMD3<Double> { SIMD3(-p.y, hAt(p) + h, -p.x) }
+        let marks = [world(cupPos, 0), world(cupPos, Self.aimPoleM), world(aimPos, 0), world(aimPos, Self.aimPoleM)]
+        func fits(_ eye: SIMD3<Double>) -> Bool {
+            for m in marks {
+                let d = m - eye
+                let z = simd_dot(d, f)
+                guard z > 0.1 else { return false }
+                let x = 0.5 + 0.5 * simd_dot(d, r) / (z * tanHalf * aspect)
+                let y = 0.5 - 0.5 * simd_dot(d, up) / (z * tanHalf)
+                if y < Self.topClearY || x < Self.sideClearX || x > 1 - Self.sideClearX { return false }
+            }
+            return true
+        }
+        // Back off along the line from the ball (ball stays put on screen) until everything fits.
+        let dir = SIMD3<Double>(0, sin(elev), 0) - fwd * cos(elev)
+        var range = 2.2
+        var eyeW = ballW + dir * range
+        while range < 40, !fits(eyeW) {
+            range += 0.1
+            eyeW = ballW + dir * range
+        }
+        // Never under the turf (the camera rises over a ridge behind the ball).
+        let eye2 = Vec2(-eyeW.z, -eyeW.x)
+        eyeW.y = max(eyeW.y, hAt(eye2) + 0.3)
+        let target = eyeW + f * 10
         // Where the camera ends up (it glides there): for markers drawn over the picture.
-        overviewEye = SIMD3(-eye.y, eyeH, -eye.x)
-        overviewTarget = SIMD3(-ahead.y, lookH, -ahead.x)
-        camera.look(at: SCNVector3(CGFloat(-ahead.y), CGFloat(lookH), CGFloat(-ahead.x)),
+        overviewEye = eyeW
+        overviewTarget = target
+        camera.position = SCNVector3(CGFloat(eyeW.x), CGFloat(eyeW.y), CGFloat(eyeW.z))
+        camera.look(at: SCNVector3(CGFloat(target.x), CGFloat(target.y), CGFloat(target.z)),
                     up: SCNVector3(0, 1, 0), localFront: SCNVector3(0, 0, -1))
     }
 

@@ -72,7 +72,7 @@ The owner wants the putting view to work like the putting screens in commercial 
 - **Slope grid:** a grid laid over the green, with dashes on the grid lines that flow downhill. Faster, denser dashes mean steeper slope, colored by steepness. Readable from 8 ft. Toggleable: off = honest practice. Replaces the plain "slope arrows / heat map" idea below.
 - **Flag:** pin and flag at the cup, with the distance to the hole always on screen.
 - **Aim point marker:** a marker on the green where the putt is aimed, moved with the arrow keys. A line from the ball to it, its offset from the hole (e.g. "2 cups left"), and the putt starts along that line (see Aim). Default: at the hole.
-- **Camera:** behind the ball, looking at the hole, high enough to see the break.
+- **Camera:** behind the ball, looking at the hole, high enough to see the break. **Changed after build 58 (owner):** zoomed out like GSPro. The camera backs off from the ball until the cup, the 7 ft flagstick and the aim pole all sit below the top HUD and inside the side tiles, with the ball at 80 % down the picture: about 5 m back and 2 m up, 24° above the ball, at every distance.
 - **Shot card:** ball speed, start line vs. aim, distance rolled and the result, big enough to read from 8 ft.
 - Built in SceneKit behind the render protocol; the grid and markers come from the green's height field, not from art.
 
