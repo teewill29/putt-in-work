@@ -12,6 +12,8 @@ struct MainMenuModel {
     /// Who's playing now.
     var playerName = "Player 1"
     var playerCount = 1
+    /// "Darts · Player 1 and Player 2" while a game is going.
+    var gameInProgress: String?
 
     var marksDone: Bool { matCheckedAt.map { $0 >= launchedAt } ?? false }
 }
@@ -30,8 +32,8 @@ struct MainMenuView: View {
 
     static let lime = CourseSelectView.lime
     /// Card order matches PlayController.MenuItem.
-    static let statsIndex = 3
-    static let setupIndex = 4
+    static let statsIndex = 4
+    static let setupIndex = 5
 
     private struct Card {
         var title: String
@@ -57,6 +59,10 @@ struct MainMenuView: View {
             Card(title: "Practice", subtitle: "Distance drill and ladders on a flat green", symbol: "scope",
                  colors: [Color(red: 0.15, green: 0.32, blue: 0.50), Color(red: 0.04, green: 0.09, blue: 0.18)],
                  detail: "Same distance · Ladder · Climb · Random"),
+            Card(title: "Games", subtitle: m.gameInProgress.map { "Game on: " + $0 } ?? "Circles, Around the World, darts, cup pong and more",
+                 symbol: "gamecontroller.fill",
+                 colors: [Color(red: 0.55, green: 0.18, blue: 0.20), Color(red: 0.18, green: 0.04, blue: 0.06)],
+                 detail: "1 to 4 players"),
             Card(title: "Read", subtitle: "Read the break, then putt it", symbol: "eye.fill",
                  colors: [Color(red: 0.45, green: 0.32, blue: 0.12), Color(red: 0.16, green: 0.10, blue: 0.03)],
                  detail: "Plays-like distance and aim"),

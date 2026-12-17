@@ -264,6 +264,26 @@ final class PuttTestSession: ObservableObject {
         onShot?(report)
     }
 
+    /// The shot the TV just played (the newest row): the one a mulligan flags.
+    private var playedShotID: Int?
+
+    func playedOnTV() { playedShotID = shots.first?.id }
+
+    /// Cmd+M: the putt played on the TV was a misread. Its bundle stays on disk, rewritten with
+    /// `mulligan: true` so it can be found and diagnosed later.
+    func markMulligan() {
+        guard let id = playedShotID, let i = shots.firstIndex(where: { $0.id == id }),
+              var b = shots[i].bundle, let url = shots[i].file else { return }
+        playedShotID = nil
+        b.mulligan = true
+        do {
+            try b.jsonData().write(to: url, options: .atomic)
+            shots[i].bundle = b
+        } catch {
+            problem = "Couldn't mark the shot as a mulligan: \(error.localizedDescription)"
+        }
+    }
+
     func openShotsFolder() {
         let url = FileManager.default.fileExists(atPath: sessionFolder.path) ? sessionFolder : Self.shotsFolder
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
@@ -334,7 +354,12 @@ final class PuttTestController {
         w.isReleasedWhenClosed = false
         w.contentView = NSHostingView(rootView: PuttTestView(session: session, play: play))
         let play = play
-        session.onShot = { play.shot($0) }
+        let shotSession = session
+        session.onShot = { [weak shotSession] report in
+            let before = play.puttsPlayed
+            play.shot(report)
+            if play.puttsPlayed != before { shotSession?.playedOnTV() }
+        }
         session.onState = { play.trackerStateChanged($0) }
         play.setupStatus = { [weak self] in self?.session.matCheckedAt }
         play.onSetup = { [weak self] in self?.runSetup() }
@@ -366,16 +391,22 @@ final class PuttTestController {
             if e.keyCode == 53 { e.window?.makeFirstResponder(nil); return true }
             return false
         }
+        if e.keyCode == 46, e.modifierFlags.contains(.command) {
+            // Cmd+M: mulligan (a misread). Not the window's minimize.
+            guard play.isOpen else { return false }
+            if play.mulligan() { session.markMulligan() }
+            return true
+        }
         switch Int(e.keyCode) {
         case 53:  // Esc on the TV: back to its main menu, and from the menu, close it. Else the putt test.
             if e.window === play.window {
-                if play.profileOpen { play.closeProfiles() } else if play.numbersOpen { play.numbersOpen = false } else if play.menuOpen { play.closeTV() } else { play.openMenu() }
+                if play.profileOpen { play.closeProfiles() } else if play.gameSetupOpen && !play.menuOpen { play.closeGameSetup() } else if play.numbersOpen { play.numbersOpen = false } else if play.menuOpen { play.closeTV() } else { play.openMenu() }
             } else { close() }
         case 1, 116:  // S, Page Up (clicker): scorecard, then its Statistics tab
             guard play.isOpen else { return false }
             play.scorecardKey()
         case 45:  // N: shot numbers
-            guard play.isOpen, !play.menuOpen, !play.profileOpen else { return false }
+            guard play.isOpen, !play.menuOpen, !play.profileOpen, play.game == nil, !play.gameSetupOpen else { return false }
             play.numbersOpen.toggle()
         case 15, 11:  // R, B (clicker): check for the ball
             session.relearn()

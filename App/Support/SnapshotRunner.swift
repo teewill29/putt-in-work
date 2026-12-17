@@ -139,7 +139,7 @@ enum SnapshotRunner {
             r.showOverview(ball: h0.start, cup: g0.cups[h0.cupIndex])
             composite("screen-menu", AnyView(MainMenuView(m: MainMenuModel(selected: 0, matCheckedAt: nil, launchedAt: Date(),
                                                                           roundInProgress: nil, courseNames: names))))
-            composite("screen-menu-setup", AnyView(MainMenuView(m: MainMenuModel(selected: 4, matCheckedAt: Date(),
+            composite("screen-menu-setup", AnyView(MainMenuView(m: MainMenuModel(selected: 5, matCheckedAt: Date(),
                                                                                 launchedAt: Date().addingTimeInterval(-600),
                                                                                 roundInProgress: "Ridge · thru 5", courseNames: names,
                                                                                 playerName: "Player 1", playerCount: 2))))
@@ -220,6 +220,80 @@ enum SnapshotRunner {
             composite("screen-stats-progress", profile(false))
             composite("screen-stats-putting", profile(true))
         }
+
+        // Games: the setup screen and each game part-way through.
+        let p1 = Player(name: "Player 1"), p2 = Player(name: "Player 2"), p3 = Player(name: "Player 3")
+        func game(_ name: String, _ g: GameState) {
+            var g = g
+            g.aim = g.defaultAim
+            PlayController.dress(r, for: g)
+            let m = GameHUDModel.make(g, rolling: false, status: "Ready: putt", statusColor: .green, notice: nil,
+                                      gridOn: true, soundOn: true)
+            composite(name, AnyView(GameHUDView(m: m)))
+        }
+        func state(_ kind: GameKind, _ players: [Player], _ ft: Double = 10) -> GameState {
+            GameState(kind: kind, players: players, distanceFt: ft, stimpFt: 10, aim: .zero)
+        }
+        r.load(green: PlayController.practiceGreen, id: GameState.practiceGreenID)
+        r.showOverview(ball: .zero, cup: Vec2(Units.meters(fromFeet: 15), 0))
+        composite("game-setup", AnyView(GameSetupView(m: GameSetupModel(
+            kinds: GameKind.allCases, kind: .darts,
+            rows: [.init(label: "Game", value: "Darts"), .init(label: "Player 1", value: "Player 1"),
+                   .init(label: "Player 2", value: "Player 2"), .init(label: "Player 3", value: "—"),
+                   .init(label: "Player 4", value: "—"),
+                   .init(label: "Game", value: "301"), .init(label: "Finish", value: "Any exact finish"),
+                   .init(label: "", value: "", isStart: true)],
+            selected: 4, problem: nil))))
+
+        var circles = state(.circles, [p1])
+        var cg = CirclesGame()
+        for (holed, leaveFt) in [(false, 0.8), (true, 0.0), (false, 2.5), (false, 4.0)] {
+            _ = cg.record(holed: holed, leaveM: Units.meters(fromFeet: leaveFt))
+        }
+        circles.circles = cg
+        circles.headline = "Inside 3 ft: 2 points"
+        game("game-circles", circles)
+
+        var atw = state(.aroundTheWorld, [p1])
+        var a = AroundTheWorld(green: AroundTheWorld.makeGreen(seed: 1, stimpFt: 10), startRing: 1, missRestartsGame: false)
+        for _ in 0..<3 { _ = a.record(holed: true) }
+        atw.atw = a
+        atw.headline = "Holed: 3 of 6 at 10 ft"
+        game("game-atw", atw)
+
+        var ttt = state(.ticTacToe, [p1, p2])
+        var t = TicTacToe(nearFt: 10, squareFt: 2)
+        for sq in [4, 0, 2] { _ = t.play(restingAt: t.center(of: sq)) }
+        ttt.ttt = t
+        ttt.headline = "X takes the far right square"
+        game("game-tictactoe", ttt)
+
+        var pong = state(.cupPong, [p1, p2])
+        var cp = CupPong(frontFt: 10)
+        _ = cp.play(holedCup: 0)
+        _ = cp.play(holedCup: nil)
+        _ = cp.play(holedCup: 3)
+        pong.pong = cp
+        pong.headline = "Player 2 sinks one"
+        game("game-cuppong", pong)
+
+        var darts = state(.darts, [p1, p2, p3], Dartboard.centerFt)
+        var d = DartsGame(players: 3, start: 301, doubleOut: false)
+        let ring = (d.board.trebleInnerM + d.board.trebleOuterM) / 2
+        for spot in [d.board.spot(20, ring: ring), d.board.spot(1, ring: 0.5), d.board.spot(5, ring: 0.6),
+                     d.board.spot(19, ring: ring)] {
+            _ = d.play(restingAt: spot, holed: false)
+        }
+        darts.darts = d
+        darts.headline = "T19: 57"
+        game("game-darts", darts)
+
+        var land = state(.landGrab, [p1, p2])
+        var l = LandGrab(nearFt: 10, squareFt: 2)
+        var rng = SplitMix64(seed: 3)
+        l.deal(rng: &rng)
+        land.land = l
+        game("game-landgrab", land)
 
         try? log.joined(separator: "\n").write(to: dir.appendingPathComponent("log.txt"), atomically: true, encoding: .utf8)
         print(log.joined(separator: "\n"))

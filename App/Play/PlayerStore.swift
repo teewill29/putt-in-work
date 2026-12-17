@@ -40,6 +40,31 @@ enum PlayerStore {
         }
     }
 
+    static func games(_ id: UUID) -> URL { folder(id).appendingPathComponent("Games", isDirectory: true) }
+
+    /// A game's result in each (saved) player's Games folder, rewritten as the game goes.
+    static func saveGame(_ g: GameRecord, for player: UUID) -> String? {
+        do {
+            let dir = games(player)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let f = DateFormatter()
+            f.dateFormat = "yyyy-MM-dd HH.mm.ss"
+            let name = "\(f.string(from: g.playedAt)) \(g.game) \(g.id.uuidString.prefix(8)).json"
+            try encoder.encode(g).write(to: dir.appendingPathComponent(name), options: .atomic)
+            return nil
+        } catch {
+            return "Couldn't save the game: \(error.localizedDescription)"
+        }
+    }
+
+    static func loadGames(_ id: UUID) -> [GameRecord] {
+        let dir = games(id)
+        guard let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return [] }
+        return files.filter { $0.pathExtension == "json" }
+            .compactMap { try? decoder.decode(GameRecord.self, from: Data(contentsOf: $0)) }
+            .sorted { $0.playedAt < $1.playedAt }
+    }
+
     static func saveRound(_ r: RoundRecord) -> String? {
         do {
             let dir = rounds(r.playerID)

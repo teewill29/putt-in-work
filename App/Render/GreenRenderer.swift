@@ -26,4 +26,24 @@ protocol GreenRenderer: AnyObject {
     func screenPoint(of p: Vec2, aspect: Double) -> CGPoint?
     /// The same for a point `heightM` above the green (the top of the aim pole).
     func screenPoint(of p: Vec2, heightM: Double, aspect: Double) -> CGPoint?
+    /// Games: things painted on the green and extra cups (replaces the last set). Set before `place`.
+    func setMarkings(_ marks: [GreenMarking])
+    /// Games without the usual hole (tic-tac-toe) or with many (cup pong): hide the cup, the flag or both.
+    var showsCup: Bool { get set }
+    var showsFlag: Bool { get set }
+    /// Green points the putting camera keeps in view besides the cup and aim (a game's far corners).
+    var framePoints: [Vec2] { get set }
+}
+
+/// What a game paints on the green (green frame, meters).
+enum GreenMarking {
+    /// A thin circle (Circles' 1, 3 and 5 ft rings).
+    case ring(center: Vec2, radiusM: Double, color: NSColor, widthM: Double)
+    /// A small flat dot (Around the World's ball spots).
+    case dot(center: Vec2, radiusM: Double, color: NSColor)
+    /// An extra cup, with a colored rim if given (cup pong's plastic cups).
+    case cup(center: Vec2, rim: NSColor?)
+    /// A picture painted flat on the turf, top edge away from the golfer (+x): the dartboard, the
+    /// tic-tac-toe grid. `sizeM.width` is across (left–right), `height` along the line. Flat greens only.
+    case decal(image: CGImage, center: Vec2, sizeM: CGSize)
 }

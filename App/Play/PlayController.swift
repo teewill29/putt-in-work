@@ -27,8 +27,8 @@ final class PlayController: ObservableObject {
     @Published private(set) var lastGreenPutt: GreenPutt?
     /// The round's result headline, worked out when the putt was played (the hole may have moved on since).
     @Published private(set) var lastGreenHeadline = ""
-    @Published private(set) var rejection: String?
-    @Published private(set) var rolling = false
+    @Published var rejection: String?
+    @Published var rolling = false
     @Published private(set) var trackerState: BallTracker.State?
     @Published private(set) var stats: DrillStats?
     @Published private(set) var isOpen = false
@@ -37,7 +37,7 @@ final class PlayController: ObservableObject {
     @Published private(set) var preparing: String?
     @Published private(set) var climbCleared: Int?
     @Published private(set) var climbBest: Int?
-    @Published private(set) var saveNote: String?
+    @Published var saveNote: String?
     /// Which course 18 holes plays: an index into `courses`, or `courses.count` for a new random one.
     @Published var courseIndex = 0 {
         didSet {
@@ -94,6 +94,11 @@ final class PlayController: ObservableObject {
     @Published var profileFilter = 0
     /// Rounds and putts read from disk for the stats screen, per player.
     @Published var profileData: [UUID: PlayerData] = [:]
+    /// Games (Circles, Around the World, tic-tac-toe, cup pong, darts): the TV's setup screen, and
+    /// the game being played (it takes over the green until it ends or another mode is picked).
+    @Published var gameSetupOpen = false
+    @Published var gameSetup = GameSetup()
+    @Published var game: GameState?
     /// The round being played, as it's saved for its player.
     var roundRecordID = UUID()
     var roundStartedAt = Date()
@@ -113,8 +118,8 @@ final class PlayController: ObservableObject {
     /// The cup on screen (fractions of the view, 0,0 top left) for the distance marker over the pin.
     @Published private(set) var pinPoint: CGPoint?
     /// Slope heat map of the hole being played, turned so the putt runs up.
-    @Published private(set) var slopeMap: SlopeMap?
-    @Published private(set) var slopeImage: CGImage?
+    @Published var slopeMap: SlopeMap?
+    @Published var slopeImage: CGImage?
     /// When the mat's marks were last set or checked (Setup card).
     @Published private(set) var matCheckedAt: Date?
     /// Set by the putt test: closes the camera here and opens Mat setup (Setup card).
@@ -141,9 +146,9 @@ final class PlayController: ObservableObject {
     @Published var gridVisible = true { didSet { renderer?.slopeGridVisible = gridVisible; UserDefaults.standard.set(!gridVisible, forKey: "play.gridHidden") } }
 
     private var drill: DistanceDrill
-    private var renderer: GreenRenderer?
+    private(set) var renderer: GreenRenderer?
     private(set) var window: NSWindow?
-    private var resetPending = false
+    var resetPending = false
     var store: SessionStore
 
     init() {
@@ -215,6 +220,12 @@ final class PlayController: ObservableObject {
         // A click on a TV button is only that button's.
         let top = CGPoint(x: p.x, y: container.bounds.height - p.y)
         if hudClickRects.contains(where: { $0.contains(top) }) { return }
+        if game != nil, !menuOpen, !profileOpen, !gameSetupOpen {
+            guard let rend = renderer else { return }
+            let local = rend.view.convert(p, from: container)
+            if let g = rend.greenPoint(atViewPoint: local) { gameClicked(at: g) }
+            return
+        }
         if modeChoice == .read {
             guard !rolling, readPutt != nil, readAnswer == nil, let rend = renderer else { return }
             let local = rend.view.convert(p, from: container)
@@ -255,6 +266,7 @@ final class PlayController: ObservableObject {
 
     private func nextPuttIfPending() {
         guard resetPending, !rolling, preparing == nil, trackerState == .ready else { return }
+        if game != nil { showCurrent(); return }
         if let r = round, modeChoice.isRound, r.holeDone {
             if !r.isFinished { nextRoundHole() }
             return
@@ -271,6 +283,12 @@ final class PlayController: ObservableObject {
         }
         if rolling { return }
         rejection = nil
+        if gameSetupOpen { return }
+        takeMulliganSnapshot()
+        if game != nil {
+            gameShot(m, rend)
+            return
+        }
         if modeChoice == .read {
             readPutted(m, rend)
             return
@@ -351,7 +369,9 @@ final class PlayController: ObservableObject {
         guard !rolling, preparing == nil else { return }
         if menuOpen { pickMenu(menuIndex); return }
         if profileOpen { profileChoose(); return }
+        if gameSetupOpen { gameSetupChoose(); return }
         if numbersOpen { numbersOpen = false; return }
+        if game != nil { gameSkip(); return }
         if modeChoice == .read {
             if readPutt == nil || readAnswer != nil { nextReadPutt() } else { revealRead() }
             return
@@ -379,6 +399,8 @@ final class PlayController: ObservableObject {
     func changeTarget(byFt d: Double) {
         if menuOpen { return }
         if profileOpen { profileMove(by: d > 0 ? -1 : 1); return }
+        if gameSetupOpen { gameSetupMove(by: d > 0 ? -1 : 1); return }
+        if game != nil { gameUpDown(up: d > 0); return }
         if selecting {
             // ↑/↓ on course select: the next or previous course (the last entry is a new random one).
             let n = Self.courses.count + 1
@@ -418,6 +440,8 @@ final class PlayController: ObservableObject {
             return
         }
         if profileOpen { profileNextFilter(back: left); return }
+        if gameSetupOpen { gameSetupChange(by: left ? -1 : 1); return }
+        if game != nil { gameArrow(left: left); return }
         if selecting {
             let n = selectedCourse?.holes.count ?? 18
             previewHole = (previewHole + (left ? n - 1 : 1)) % n
@@ -443,6 +467,7 @@ final class PlayController: ObservableObject {
     }
 
     func resetAim() {
+        if game != nil { gameResetAim(); return }
         if modeChoice == .read {
             guard let p = readPutt, readAnswer == nil, !rolling else { return }
             readAim = p.cup
@@ -470,6 +495,73 @@ final class PlayController: ObservableObject {
 
     func openSessionsFolder() { store.openFolder() }
 
+    // MARK: Mulligan (Cmd+M, owner Dec 17 2026: for misreads)
+
+    /// Everything a putt changes, as it was just before the last one.
+    private struct MulliganSnapshot {
+        var round: Round?
+        var summary: RoundSummary?
+        var drill: DistanceDrill
+        var stats: DrillStats?
+        var climbCleared: Int?
+        var lastPutt: DrillPutt?
+        var lastGreenPutt: GreenPutt?
+        var lastGreenHeadline: String
+        var quiz: ReadQuiz
+        var readAnswer: ReadQuiz.Answer?
+        var game: GameState?
+        var store: SessionStore
+        var puttsSaved: Int
+        var readsSaved: Int
+    }
+    private var mulliganSnapshot: MulliganSnapshot?
+    /// Counts putts played on the TV (the putt test window flags the matching shot bundle).
+    private(set) var puttsPlayed = 0
+
+    private func takeMulliganSnapshot() {
+        mulliganSnapshot = MulliganSnapshot(round: round, summary: summary, drill: drill, stats: stats,
+                                            climbCleared: climbCleared, lastPutt: lastPutt, lastGreenPutt: lastGreenPutt,
+                                            lastGreenHeadline: lastGreenHeadline, quiz: quiz, readAnswer: readAnswer,
+                                            game: game, store: store, puttsSaved: store.records.count,
+                                            readsSaved: store.reads.count)
+        puttsPlayed += 1
+    }
+
+    var canMulligan: Bool { mulliganSnapshot != nil && !rolling }
+
+    /// Takes the last putt back: the hole, drill, read or game is as it was before it, and the
+    /// ball goes back to where it was played from. The putt stays in the session files (and its
+    /// shot bundle on disk) flagged as a mulligan, so misreads can be diagnosed; stats skip it.
+    /// True when a putt was taken back.
+    @discardableResult
+    func mulligan() -> Bool {
+        guard isOpen, !rolling, let s = mulliganSnapshot else {
+            if rolling { rejection = "Wait for the ball to stop, then Cmd+M." }
+            return false
+        }
+        mulliganSnapshot = nil
+        s.store.markMulligan(puttsFrom: s.puttsSaved, readsFrom: s.readsSaved)
+        saveNote = s.store.lastError
+        round = s.round
+        summary = s.summary
+        drill = s.drill
+        stats = s.stats
+        climbCleared = s.climbCleared
+        lastPutt = s.lastPutt
+        lastGreenPutt = s.lastGreenPutt
+        lastGreenHeadline = ""
+        quiz = s.quiz
+        readAnswer = s.readAnswer
+        if let g = s.game { restoreGame(g) } else if game != nil { game = nil }
+        if let r = round, roundPlayerID != nil { saveRoundRecord(r) }
+        scorecardOpen = false
+        numbersOpen = false
+        resetPending = false
+        rejection = "Mulligan: that putt is taken back. Putt it again."
+        showCurrent()
+        return true
+    }
+
     /// A different player: his own session files, and nothing carried over from the last one
     /// (the round in progress was saved for its player before this).
     func newPlayerSession() {
@@ -494,6 +586,7 @@ final class PlayController: ObservableObject {
     private func applyMode() {
         menuOpen = false
         profileOpen = false
+        if game != nil || gameSetupOpen { endGame() }
         numbersOpen = false
         climbCleared = nil
         rejection = nil
@@ -726,6 +819,7 @@ final class PlayController: ObservableObject {
         if menuOpen || profileOpen {
             // Behind the menu and the stats screen: the first hole of the first course from the air.
             rend.zoneRadiusM = nil
+            resetGameDecor(rend)
             if let c = savedCourses?.first, let h = c.holes.first {
                 let g = c.green(for: h)
                 rend.load(green: g, id: "course-\(c.name)-\(c.seed)-0")
@@ -736,6 +830,11 @@ final class PlayController: ObservableObject {
             }
             return
         }
+        if gameSetupOpen || game != nil {
+            showGame(rend)
+            return
+        }
+        resetGameDecor(rend)
         if modeChoice.isRound, selecting {
             rend.zoneRadiusM = nil
             guard let c = selectedCourse, previewHole < c.holes.count else {
@@ -792,7 +891,7 @@ final class PlayController: ObservableObject {
         pinPoint = rend.screenPoint(of: r.holeDone ? r.cup : r.aimPoint, heightM: SceneKitGreen.aimPoleM, aspect: viewAspect)
     }
 
-    private var viewAspect: Double {
+    var viewAspect: Double {
         let size = renderer?.view.bounds.size ?? .zero
         return size.height > 0 ? Double(size.width / size.height) : 16.0 / 9.0
     }
@@ -800,7 +899,7 @@ final class PlayController: ObservableObject {
     // MARK: Main menu, scorecard, numbers (owner's references)
 
     enum MenuItem: Int, CaseIterable, Identifiable {
-        case play, practice, read, stats, setup
+        case play, practice, games, read, stats, setup
         var id: Int { rawValue }
     }
 
@@ -808,6 +907,7 @@ final class PlayController: ObservableObject {
         guard !rolling else { return }
         menuOpen = true
         profileOpen = false
+        gameSetupOpen = false
         scorecardOpen = false
         numbersOpen = false
         matCheckedAt = setupStatus?() ?? matCheckedAt
@@ -823,7 +923,11 @@ final class PlayController: ObservableObject {
             return
         }
         menuOpen = false
+        // Picking another mode leaves a game in progress (saved as it stands).
+        if item == .play || item == .practice || item == .read { endGame() }
         switch item {
+        case .games:
+            openGames()
         case .stats:
             openProfiles()
         case .play:
@@ -840,6 +944,7 @@ final class PlayController: ObservableObject {
     /// S / Page Up / the toolbar: the scorecard, then its Statistics tab.
     func scorecardKey() {
         if profileOpen { profilePutting.toggle(); return }
+        if game != nil || gameSetupOpen { return }
         guard modeChoice.isRound, round != nil, !menuOpen else { return }
         if !scorecardOpen { scorecardOpen = true; statsTab = false } else { statsTab.toggle() }
     }

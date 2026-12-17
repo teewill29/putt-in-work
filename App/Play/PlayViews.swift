@@ -21,6 +21,10 @@ struct TVHUD: View {
             ProfileView(m: p, actions: play.profileActions)
         } else if let m = play.mainMenu {
             MainMenuView(m: m, actions: play.mainMenuActions)
+        } else if let m = play.gameSetupScreen {
+            GameSetupView(m: m, actions: play.gameSetupActions)
+        } else if let m = play.gameHUD {
+            GameHUDView(m: m, actions: play.gameHUDActions)
         } else if let m = play.courseSelect {
             CourseSelectView(model: m, actions: play.courseSelectActions)
         } else if let h = play.roundHUD {

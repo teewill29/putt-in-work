@@ -58,6 +58,73 @@ final class SceneKitGreen: GreenRenderer {
     private var gridFlows = false
 
     private var zoneNode: SCNNode?
+    private var markingsNode: SCNNode?
+    private var markings: [GreenMarking] = []
+    var showsCup = true { didSet { cupNode.isHidden = !showsCup; scnView.setNeedsDisplay(scnView.bounds) } }
+    var showsFlag = true { didSet { flagNode.isHidden = !showsFlag; scnView.setNeedsDisplay(scnView.bounds) } }
+    var framePoints: [Vec2] = []
+
+    func setMarkings(_ marks: [GreenMarking]) {
+        markings = marks
+        buildMarkings()
+    }
+
+    private func buildMarkings() {
+        markingsNode?.removeFromParentNode()
+        markingsNode = nil
+        guard green != nil, !markings.isEmpty else { scnView.setNeedsDisplay(scnView.bounds); return }
+        let root = SCNNode()
+        for m in markings {
+            switch m {
+            case .ring(let c, let r, let color, let w):
+                let pts = (0...120).map { c + Vec2.unit(angleRad: Double($0) / 120 * 2 * Double.pi) * r }
+                root.addChildNode(ribbon(pts, width: w, color: color, lift: 0.011))
+            case .dot(let c, let r, let color):
+                let n = SCNNode(geometry: SCNCylinder(radius: CGFloat(r), height: 0.002))
+                n.geometry!.firstMaterial = Self.unlit(color)
+                n.position = pos(c, 0.004)
+                orient(n, at: c)
+                root.addChildNode(n)
+            case .cup(let c, let rim):
+                let decal = SCNNode(geometry: SCNCylinder(radius: CGFloat(Cup.radiusM + 0.004), height: 0.001))
+                let dm = SCNMaterial()
+                dm.diffuse.contents = Textures.cupDecal()
+                dm.lightingModel = .constant
+                decal.geometry!.materials = [dm, dm, dm]
+                let holder = SCNNode()
+                decal.position = SCNVector3(0, 0.0015, 0)
+                holder.addChildNode(decal)
+                if let rim {
+                    let t = SCNNode(geometry: SCNTorus(ringRadius: CGFloat(Cup.radiusM + 0.012), pipeRadius: 0.008))
+                    t.geometry!.firstMaterial = Self.pbr(rim, rough: 0.35)
+                    t.position = SCNVector3(0, 0.004, 0)
+                    t.castsShadow = true
+                    holder.addChildNode(t)
+                }
+                holder.position = pos(c)
+                orient(holder, at: c)
+                root.addChildNode(holder)
+            case .decal(let image, let c, let size):
+                let plane = SCNPlane(width: size.width, height: size.height)
+                let pm = SCNMaterial()
+                pm.diffuse.contents = image
+                pm.lightingModel = .lambert
+                pm.isDoubleSided = true
+                pm.transparencyMode = .aOne
+                pm.writesToDepthBuffer = false
+                plane.materials = [pm]
+                let n = SCNNode(geometry: plane)
+                // Lay it flat (plane faces +z; tip it to face up), the image's top toward −z (= +x, away).
+                n.eulerAngles = SCNVector3(-CGFloat.pi / 2, 0, 0)
+                n.position = pos(c, 0.003)
+                n.renderingOrder = 3
+                root.addChildNode(n)
+            }
+        }
+        scene.rootNode.addChildNode(root)
+        markingsNode = root
+        scnView.setNeedsDisplay(scnView.bounds)
+    }
     /// The ring around the cup (climb zone, or the round's gimme circle), draped on the turf.
     var zoneRadiusM: Double? { didSet { buildZoneRing() } }
 
@@ -232,6 +299,7 @@ final class SceneKitGreen: GreenRenderer {
         surroundings = around
         gridNode = nil
         gridAxis = nil
+        buildMarkings()
         updateRenderLoop()
     }
 
@@ -542,7 +610,10 @@ final class SceneKitGreen: GreenRenderer {
         let r = simd_normalize(simd_cross(f, SIMD3<Double>(0, 1, 0)))
         let up = simd_cross(r, f)
         func world(_ p: Vec2, _ h: Double) -> SIMD3<Double> { SIMD3(-p.y, hAt(p) + h, -p.x) }
-        let marks = [world(cupPos, 0), world(cupPos, Self.aimPoleM), world(aimPos, 0), world(aimPos, Self.aimPoleM)]
+        var marks = [world(aimPos, 0), world(aimPos, Self.aimPoleM)]
+        if showsCup { marks.append(world(cupPos, 0)) }
+        if showsFlag { marks.append(world(cupPos, Self.aimPoleM)) }
+        marks += framePoints.map { world($0, 0) }
         func fits(_ eye: SIMD3<Double>) -> Bool {
             for m in marks {
                 let d = m - eye

@@ -46,12 +46,18 @@ final class SessionStore {
         var date: Date
         var putt: String
         var answer: ReadQuiz.Answer
+        /// Taken back with a mulligan (kept for diagnosis).
+        var mulligan: Bool?
     }
     private(set) var reads: [ReadEntry] = []
 
     /// Every read (and putt, if he putted it) in "<session> reads.json" and ".csv".
     func addRead(_ a: ReadQuiz.Answer, label: String) {
         reads.append(ReadEntry(date: Date(), putt: label, answer: a))
+        writeReads()
+    }
+
+    private func writeReads() {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let enc = JSONEncoder()
@@ -61,19 +67,32 @@ final class SessionStore {
             let iso = ISO8601DateFormatter()
             func ft(_ m: Double?) -> String { m.map { String(format: "%.2f", Units.feet(fromMeters: $0)) } ?? "" }
             func inch(_ m: Double?) -> String { m.map { String(format: "%.1f", Units.inches(fromMeters: $0)) } ?? "" }
-            var lines = ["time,putt,distance_ft,rise_in,stimp_ft,right_feel_ft,your_feel_ft,feel_error_ft,right_aim_in_left,your_aim_in_left,aim_error_in,stroke_feel_ft,stroke_error_ft,holed"]
+            var lines = ["time,putt,distance_ft,rise_in,stimp_ft,right_feel_ft,your_feel_ft,feel_error_ft,right_aim_in_left,your_aim_in_left,aim_error_in,stroke_feel_ft,stroke_error_ft,holed,mulligan"]
             for r in reads {
                 let x = r.answer
                 lines.append([iso.string(from: r.date), r.putt.replacingOccurrences(of: ",", with: " "), ft(x.distanceM), inch(x.riseM),
                               String(format: "%.1f", x.stimpFt), ft(x.rightFeelM), ft(x.feelM), ft(x.feelErrorM),
                               inch(x.rightAimM), inch(x.aimM), inch(x.aimErrorM), ft(x.strokeFeelM), ft(x.strokeErrorM),
-                              x.holed.map { $0 ? "1" : "0" } ?? ""].joined(separator: ","))
+                              x.holed.map { $0 ? "1" : "0" } ?? "", r.mulligan == true ? "1" : ""].joined(separator: ","))
             }
             try (lines.joined(separator: "\n") + "\n").write(to: folder.appendingPathComponent(baseName + " reads.csv"),
                                                             atomically: true, encoding: .utf8)
             lastError = nil
         } catch {
             lastError = "Couldn't save the reads: \(error.localizedDescription)"
+        }
+    }
+
+    /// Mulligan: flags (never deletes) the putts and reads saved since the counts given, so a
+    /// misread stays in the files for diagnosis but out of the stats.
+    func markMulligan(puttsFrom: Int, readsFrom: Int) {
+        if puttsFrom < records.count {
+            for i in puttsFrom..<records.count { records[i].mulligan = true }
+            write()
+        }
+        if readsFrom < reads.count {
+            for i in readsFrom..<reads.count { reads[i].mulligan = true }
+            writeReads()
         }
     }
 

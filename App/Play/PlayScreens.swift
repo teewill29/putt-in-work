@@ -11,7 +11,10 @@ extension PlayController {
         }
         return MainMenuModel(selected: menuIndex, matCheckedAt: matCheckedAt, launchedAt: Self.launchedAt,
                              roundInProgress: inProgress, courseNames: Self.courses.map(\.name),
-                             playerName: roster.current.name, playerCount: roster.players.count)
+                             playerName: roster.current.name, playerCount: roster.players.count,
+                             gameInProgress: game.flatMap { g in
+                                 g.isOver ? nil : g.kind.rawValue + " · " + g.players.map(\.name).joined(separator: " and ")
+                             })
     }
 
     var mainMenuActions: MainMenuActions {
