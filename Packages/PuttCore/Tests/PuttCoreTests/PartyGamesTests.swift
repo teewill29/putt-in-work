@@ -80,6 +80,24 @@ final class TicTacToeTests: XCTestCase {
 }
 
 final class CupPongTests: XCTestCase {
+    /// The roll numbers the cups still standing; the cup that comes off is the one it dropped in.
+    func testHoledLiveCupTakesOffThatCup() {
+        var g = CupPong()
+        XCTAssertEqual(g.play(holedLiveCup: 0), .sank(cup: 0))
+        // Cup 0 is gone: the live list now starts at rack cup 1.
+        XCTAssertEqual(g.liveCups.first?.index, 1)
+        let target = g.liveCups[4]
+        XCTAssertEqual(g.play(holedLiveCup: 4), .sank(cup: target.index))
+        XCTAssertFalse(g.cups[0][target.index])
+        XCTAssertEqual(g.cupsLeft(0), 8)
+        // Every cup still on the rack is one nobody sank.
+        XCTAssertEqual(g.cups[0].indices.filter { !g.cups[0][$0] }, [0, target.index])
+        // Out of range = a miss, nothing comes off.
+        var h = CupPong()
+        XCTAssertEqual(h.play(holedLiveCup: 12), .missed)
+        XCTAssertEqual(h.cupsLeft(0), 10)
+    }
+
     func testRackLayout() {
         let pos = CupPong.cupPositions(rows: 4, frontM: 3, spacingM: 0.3)
         XCTAssertEqual(pos.count, 10)

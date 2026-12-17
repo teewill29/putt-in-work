@@ -254,6 +254,17 @@ public struct CupPong: Sendable {
     /// The back row, for framing the camera.
     public var farM: Double { frontM + Double(rows - 1) * spacingM * 3.0.squareRoot() / 2 }
 
+    /// A putt that dropped in `liveCups[i]` (the roll's cup index when it's simulated on
+    /// `liveCups`' positions), nil = missed. Build 62 passed that index as a rack index, so once a
+    /// cup was gone the wrong cup came off, or one already sunk ("Already gone").
+    @discardableResult
+    public mutating func play(holedLiveCup i: Int?) -> Outcome {
+        let live = liveCups
+        guard let i else { return play(holedCup: nil) }
+        guard live.indices.contains(i) else { return play(holedCup: nil) }
+        return play(holedCup: live[i].index)
+    }
+
     /// A putt by the player whose turn it is: `cup` is the rack index it dropped in, nil = missed.
     @discardableResult
     public mutating func play(holedCup cup: Int?) -> Outcome {
