@@ -23,6 +23,8 @@ public struct ShotBundle: Codable, Equatable, Sendable {
     /// Where the ball really stopped, measured with a tape by the golfer: address center to rest
     /// center along the mat (meters). Nil when not measured. Used to fit the mat's speed.
     public var measuredRestDistanceM: Double?
+    /// The golfer took this putt back (Cmd+M): the camera misread it. Kept so it can be diagnosed.
+    public var mulligan: Bool?
 
     public init(createdAt: Date, appBuild: String, cameraName: String, cameraMode: String, deliveredFps: Double?,
                 droppedFrames: Int?, lens: LensIntrinsics, mat: MatCalibration, roi: PixelBox, ballRadiusPx: Double,

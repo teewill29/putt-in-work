@@ -163,4 +163,19 @@ final class PuttStatsTests: XCTestCase {
         XCTAssertEqual(PuttStats(records: records, since: Date(timeIntervalSince1970: 5 * 86_400)).total.putts, 2)
         XCTAssertNil(PuttStats(records: []).total.makeRate)
     }
+
+    func testMulligansAreKeptButNotCounted() throws {
+        var misread = putt(ft: 10, mode: "round", longIn: 200, day: 3)
+        misread.mulligan = true
+        let records = [putt(ft: 10, mode: "round", day: 1), misread, putt(ft: 10, mode: "round", holed: true, day: 3)]
+        XCTAssertEqual(PuttStats(records: records).total.putts, 2)
+        // Still in the session file and the CSV, flagged.
+        let back = try JSONDecoder().decode([PuttRecord].self, from: JSONEncoder().encode(records))
+        XCTAssertEqual(back.map { $0.mulligan == true }, [false, true, false])
+        let lines = PuttRecord.csv(records).split(separator: "\n")
+        XCTAssertEqual(lines.count, 4)
+        XCTAssertTrue(lines[0].hasSuffix(",mulligan"))
+        XCTAssertTrue(lines[2].hasSuffix(",1"))
+        XCTAssertFalse(lines[1].hasSuffix(",1"))
+    }
 }

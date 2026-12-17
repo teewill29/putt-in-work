@@ -86,6 +86,7 @@ public struct PuttStats: Sendable {
         self.source = source
         self.since = since
         let use = records.filter { r in
+            if r.mulligan == true { return false }
             if let s = since, r.time < s { return false }
             switch source {
             case .all: return r.mode != "read"
