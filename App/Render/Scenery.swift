@@ -53,6 +53,49 @@ enum Scenery {
 
     static func sky() -> CGImage { image("sky") { ProcGen.sky(width: 2048, height: 1024, sun: sunDir) } }
 
+    /// A course's sky (owner's picks, build 64; Poly Haven, CC0): the photo, the haze color the
+    /// distance fades into, and the sun and sky light that go with it. The photos were turned so
+    /// their sun sits where the scene's sun light comes from.
+    struct Look {
+        let file: String
+        let haze: (Double, Double, Double)
+        let sun: (Double, Double, Double)
+        let sunIntensity: Double
+        let fill: (Double, Double, Double)
+        let fillIntensity: Double
+    }
+
+    static let looks: [Look] = [
+        Look(file: "sky-clear", haze: (0.84, 0.89, 0.90), sun: (1, 0.96, 0.88), sunIntensity: 1000,
+             fill: (0.92, 0.95, 1), fillIntensity: 330),
+        Look(file: "sky-clouds", haze: (0.86, 0.90, 0.92), sun: (1, 0.98, 0.94), sunIntensity: 950,
+             fill: (0.94, 0.96, 1), fillIntensity: 360),
+        Look(file: "sky-dusk", haze: (0.80, 0.77, 0.86), sun: (1, 0.86, 0.78), sunIntensity: 850,
+             fill: (0.90, 0.88, 1), fillIntensity: 380),
+    ]
+
+    /// Ridge: clear, Hollow: clouds, Meadow: dusk; other generated courses by their seed; the
+    /// practice green and the games: clear.
+    static func lookIndex(forGreenID id: String, seed: UInt64?) -> Int {
+        let l = id.lowercased()
+        if l.contains("ridge") { return 0 }
+        if l.contains("hollow") { return 1 }
+        if l.contains("meadow") { return 2 }
+        if l.hasPrefix("course-") { return Int((seed ?? 0) % UInt64(looks.count)) }
+        return 0
+    }
+
+    private static var photoCache: [String: NSImage] = [:]
+    /// The look's photo, or the drawn sky if the file is missing.
+    static func skyImage(_ look: Look) -> Any {
+        if let c = photoCache[look.file] { return c }
+        guard let url = Bundle.main.url(forResource: look.file, withExtension: "jpg"), let img = NSImage(contentsOf: url) else {
+            return sky()
+        }
+        photoCache[look.file] = img
+        return img
+    }
+
     /// Four kinds of tree, two of each, side by side: 4 × 512 wide, 2 × 1024 tall.
     static let atlasCols = 4, atlasRows = 2
     static func treeAtlas() -> CGImage {
@@ -76,8 +119,7 @@ enum Scenery {
     // MARK: Scene pieces
 
     /// Fog fades the distance into the horizon's haze (the sky itself isn't fogged).
-    static func applyAtmosphere(to scene: SCNScene) {
-        let h = ProcGen.horizon
+    static func applyAtmosphere(to scene: SCNScene, haze h: (Double, Double, Double) = ProcGen.horizon) {
         scene.fogColor = NSColor(calibratedRed: h.0, green: h.1, blue: h.2, alpha: 1)
         scene.fogStartDistance = 45
         scene.fogEndDistance = 650

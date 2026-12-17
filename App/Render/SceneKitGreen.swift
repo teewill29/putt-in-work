@@ -17,6 +17,8 @@ final class SceneKitGreen: GreenRenderer {
     private let scene = SCNScene()
     private let camera = SCNNode()
     private let sun = SCNNode()
+    private let fillLight = SCNLight()
+    private var lookIndex = -1
     private let ball = SCNNode()       // position on the green
     private let ballSpin = SCNNode()   // rolling rotation
     private let cupNode = SCNNode()
@@ -167,7 +169,7 @@ final class SceneKitGreen: GreenRenderer {
         scene.rootNode.addChildNode(camera)
 
         // Sky light: soft fill so the shaded side of a slope isn't black.
-        let fill = SCNLight()
+        let fill = fillLight
         fill.type = .ambient
         fill.intensity = 330
         fill.color = NSColor(calibratedRed: 0.92, green: 0.95, blue: 1, alpha: 1)
@@ -283,6 +285,23 @@ final class SceneKitGreen: GreenRenderer {
         scene.rootNode.addChildNode(aimNode)
     }
 
+    /// The course's sky, haze and light (realistic look only).
+    private func applyLook(_ i: Int) {
+        guard i != lookIndex, Scenery.looks.indices.contains(i) else { return }
+        lookIndex = i
+        let look = Scenery.looks[i]
+        let sky = Scenery.skyImage(look)
+        scene.background.contents = sky
+        scene.lightingEnvironment.contents = sky
+        Scenery.applyAtmosphere(to: scene, haze: look.haze)
+        if let l = sun.light {
+            l.color = NSColor(calibratedRed: look.sun.0, green: look.sun.1, blue: look.sun.2, alpha: 1)
+            l.intensity = CGFloat(look.sunIntensity)
+        }
+        fillLight.color = NSColor(calibratedRed: look.fill.0, green: look.fill.1, blue: look.fill.2, alpha: 1)
+        fillLight.intensity = CGFloat(look.fillIntensity)
+    }
+
     // MARK: GreenRenderer
 
     func load(green g: Green, id: String) {
@@ -295,6 +314,7 @@ final class SceneKitGreen: GreenRenderer {
         trail = nil
         newGreen = true
         cameraPlaced = false
+        if Scenery.realistic { applyLook(Scenery.lookIndex(forGreenID: id, seed: g.seed)) }
         let t = buildTerrain(g)
         scene.rootNode.addChildNode(t.node)
         terrain = t.node
