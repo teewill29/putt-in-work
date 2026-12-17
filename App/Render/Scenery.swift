@@ -65,7 +65,8 @@ enum Scenery {
         var panorama = false
         /// How far the rolling ground rises toward its edge, and how big its mounds are. A
         /// panorama shot from low in brush (Sundown) needs a lower rim, or the ground hides its
-        /// trees and hills.
+        /// trees and hills; Sundown's falls 4.5 m away, a hilltop green above the bushveld (owner:
+        /// "make it like an uphill situation"), so the photo's land shows below the horizon.
         var rimRiseM: Double? = nil
         var moundScale = 1.0
         let haze: (Double, Double, Double)
@@ -94,7 +95,7 @@ enum Scenery {
         Look(file: "pano-parkland", panorama: true, haze: (0.45, 0.50, 0.40), sun: (1, 1, 0.98), sunIntensity: 650,
              fill: (0.95, 0.97, 1), fillIntensity: 560),
         // Golden hour in the bushveld (Poly Haven lenong_2): warm low sun, cool sky fill.
-        Look(file: "pano-sundown", panorama: true, rimRiseM: -0.6, moundScale: 0.45, haze: (0.54, 0.51, 0.42), sun: (1, 0.84, 0.64), sunIntensity: 950,
+        Look(file: "pano-sundown", panorama: true, rimRiseM: -4.5, moundScale: 0.45, haze: (0.54, 0.51, 0.42), sun: (1, 0.84, 0.64), sunIntensity: 950,
              fill: (0.82, 0.88, 1), fillIntensity: 380),
     ]
 
