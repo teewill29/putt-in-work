@@ -245,7 +245,7 @@ enum Textures {
     /// Mowing stripes, collar and rough as a tint over the terrain's extent (multiply).
     /// Green frame `lo`…`hi` maps to the whole image; image row 0 is `hi.y` (texture v = 0 at the top).
     static func overlay(for green: Green, lo: Vec2, hi: Vec2, stripeAngleRad: Double, pixelsPerM: Double = 48,
-                        realistic: Bool = false) -> NSImage {
+                        realistic: Bool = false, realTurf: Bool = false) -> NSImage {
         let w = Int(((hi.x - lo.x) * pixelsPerM).rounded(.up)), h = Int(((hi.y - lo.y) * pixelsPerM).rounded(.up))
         return image(max(w, 2), max(h, 2)) { c in
             func pt(_ p: Vec2) -> CGPoint { CGPoint(x: (p.x - lo.x) * pixelsPerM, y: (p.y - lo.y) * pixelsPerM) }
@@ -257,7 +257,8 @@ enum Textures {
             }
             // Rough.
             // (Realistic: matches the middle of the rolling ground's variation, so the two meet quietly.)
-            c.setFillColor(realistic ? NSColor(calibratedRed: 0.76, green: 0.76, blue: 0.70, alpha: 1).cgColor
+            // (Real turf: the rough's own photo carries its color, so no tint.)
+            c.setFillColor(realTurf ? NSColor.white.cgColor : realistic ? NSColor(calibratedRed: 0.76, green: 0.76, blue: 0.70, alpha: 1).cgColor
                                      : NSColor(calibratedRed: 0.60, green: 0.74, blue: 0.42, alpha: 1).cgColor)
             c.fill(CGRect(x: 0, y: 0, width: w, height: h))
             // Collar: about 0.9 m of fringe around the green, slightly softer edge.

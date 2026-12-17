@@ -27,7 +27,7 @@ enum Scenery {
 
     private static var cache: [String: CGImage] = [:]
     /// Bump when a generator changes, so cached files are made again.
-    private static let version = 2
+    private static let version = 3
 
     static func image(_ name: String, _ make: () -> PixelImage) -> CGImage {
         if let c = cache[name] { return c }
@@ -85,17 +85,100 @@ enum Scenery {
              fill: (0.92, 0.94, 1), fillIntensity: 400),
         Look(file: "pano-park", panorama: true, haze: (0.50, 0.52, 0.42), sun: (1, 0.96, 0.88), sunIntensity: 1000,
              fill: (0.92, 0.95, 1), fillIntensity: 340),
+        // Overcast (ambientCG DayEnvironmentHDRI043): soft sun, more sky light.
+        Look(file: "pano-parkland", panorama: true, haze: (0.45, 0.50, 0.40), sun: (1, 1, 0.98), sunIntensity: 650,
+             fill: (0.95, 0.97, 1), fillIntensity: 560),
     ]
 
-    /// Ridge: open hills, Hollow: a field with a stand of trees, Meadow: autumn hills; other
+    /// Ridge: open hills, Hollow: a field with a stand of trees, Meadow: overcast parkland; other
     /// generated courses by their seed; the practice green, games and menus: the park.
     static func lookIndex(forGreenID id: String, seed: UInt64?) -> Int {
         let l = id.lowercased()
         if l.contains("ridge") { return 3 }
         if l.contains("hollow") { return 4 }
-        if l.contains("meadow") { return 5 }
+        if l.contains("meadow") { return 7 }
         if l.hasPrefix("course-") { return Int((seed ?? 0) % UInt64(looks.count)) }
         return 6
+    }
+
+    // MARK: Turf
+
+    /// Real turf (owner's picks, ambientCG CC0): Grass005 for the green and collar, cut to
+    /// putting length by tiling it small and toned down; Grass004 for the rough.
+    static let greenTileM = 0.5
+    static let roughTileM = 1.6
+
+    private static var photos: [String: NSImage] = [:]
+    static func photo(_ name: String, ext: String = "jpg") -> NSImage? {
+        if let p = photos[name] { return p }
+        guard let url = Bundle.main.url(forResource: name, withExtension: ext), let img = NSImage(contentsOf: url) else { return nil }
+        photos[name] = img
+        return img
+    }
+
+    static func turf(rough: Bool) -> (albedo: NSImage, normal: NSImage)? {
+        let n = rough ? "turf-rough" : "turf-green"
+        guard let a = photo(n), let nm = photo(n + "-normal") else { return nil }
+        return (a, nm)
+    }
+
+    /// Where the rough is, over the terrain's extent (white = rough, black = green and collar,
+    /// softened over 0.3 m). Same mapping as the overlay: row 0 is `hi.y`.
+    static func roughMask(for green: Green, lo: Vec2, hi: Vec2, pixelsPerM: Double = 24) -> NSImage {
+        let w = max(2, Int(((hi.x - lo.x) * pixelsPerM).rounded(.up))), h = max(2, Int(((hi.y - lo.y) * pixelsPerM).rounded(.up)))
+        return Textures.image(w, h) { c in
+            func pt(_ p: Vec2) -> CGPoint { CGPoint(x: (p.x - lo.x) * pixelsPerM, y: (p.y - lo.y) * pixelsPerM) }
+            let path = CGMutablePath()
+            if let f = green.outline.first {
+                path.move(to: pt(f))
+                for p in green.outline.dropFirst() { path.addLine(to: pt(p)) }
+                path.closeSubpath()
+            }
+            c.setFillColor(NSColor.white.cgColor)
+            c.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            c.setLineJoin(.round)
+            for (extraM, alpha) in [(0.6, 0.35), (0.3, 0.65), (0.0, 1.0)] {
+                c.setStrokeColor(NSColor(white: 0, alpha: alpha).cgColor)
+                c.setLineWidth(CGFloat((1.8 + extraM) * pixelsPerM))
+                c.addPath(path)
+                c.strokePath()
+            }
+            c.setFillColor(NSColor.black.cgColor)
+            c.addPath(path)
+            c.fillPath()
+        }
+    }
+
+    /// The terrain shows the rough's turf where the mask says rough, sampled by world position
+    /// exactly like the rolling ground outside, so the two meet without a seam.
+    static func blendRough(into m: SCNMaterial, green: Green, lo: Vec2, hi: Vec2) {
+        guard let rough = turf(rough: true) else { return }
+        let tex = SCNMaterialProperty(contents: rough.albedo)
+        tex.wrapS = .repeat
+        tex.wrapT = .repeat
+        tex.mipFilter = .linear
+        let mask = SCNMaterialProperty(contents: roughMask(for: green, lo: lo, hi: hi))
+        m.setValue(tex, forKey: "roughTex")
+        m.setValue(mask, forKey: "roughMask")
+        m.setValue(NSValue(scnVector4: SCNVector4(CGFloat(lo.x), CGFloat(lo.y), CGFloat(1 / (hi.x - lo.x)), CGFloat(1 / (hi.y - lo.y)))),
+                   forKey: "maskRect")
+        m.setValue(NSNumber(value: Float(1 / roughTileM)), forKey: "roughScale")
+        m.shaderModifiers = [.surface: """
+        #pragma arguments
+        texture2d<float> roughTex;
+        texture2d<float> roughMask;
+        float4 maskRect;
+        float roughScale;
+        #pragma body
+        constexpr sampler rs(filter::linear, mip_filter::linear, address::repeat);
+        constexpr sampler ms(filter::linear, address::clamp_to_edge);
+        float4 wp = scn_frame.inverseViewTransform * float4(_surface.position, 1.0);
+        float2 g = float2(-wp.z, -wp.x);
+        float2 muv = float2((g.x - maskRect.x) * maskRect.z, 1.0 - (g.y - maskRect.y) * maskRect.w);
+        float k = roughMask.sample(ms, muv).r;
+        float3 r = roughTex.sample(rs, float2(wp.x, wp.z) * roughScale).rgb;
+        _surface.diffuse.rgb = mix(_surface.diffuse.rgb, r, k);
+        """]
     }
 
     /// The look of the green being built (set by SceneKitGreen before it builds the surroundings).
@@ -247,7 +330,8 @@ enum Scenery {
         let geo = SCNGeometry(sources: [SCNGeometrySource(vertices: verts), SCNGeometrySource(normals: normals),
                                         SCNGeometrySource(textureCoordinates: uv0), SCNGeometrySource(textureCoordinates: uv1)],
                               elements: [SCNGeometryElement(indices: idx, primitiveType: .triangles)])
-        let m = SceneKitGreen.turfMaterial(tint: nil, tileM: 1.5)
+        let real = turf(rough: true)
+        let m = SceneKitGreen.turfMaterial(tint: nil, tileM: real == nil ? 1.5 : roughTileM, albedo: real?.albedo, normal: real?.normal)
         m.multiply.contents = image("ground") { ProcGen.groundVariation() }
         m.multiply.mappingChannel = 1
         m.multiply.mipFilter = .linear

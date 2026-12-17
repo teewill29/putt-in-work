@@ -467,7 +467,7 @@ enum ProcGen {
                 var c = mix((1.0, 1.0, 1.0), (1.10, 1.03, 0.86), dry)
                 c = mix(c, (0.80, 0.90, 0.85), lush * 0.6)
                 let speck = 0.92 + 0.16 * b
-                img.set(x, y, min(1, c.0 * speck * 0.76), min(1, c.1 * speck * 0.76), min(1, c.2 * speck * 0.72))
+                img.set(x, y, min(1, c.0 * speck), min(1, c.1 * speck), min(1, c.2 * speck * 0.96))
             }
         }
         return img

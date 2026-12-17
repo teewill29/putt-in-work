@@ -744,11 +744,13 @@ final class SceneKitGreen: GreenRenderer {
         let geo = SCNGeometry(sources: [SCNGeometrySource(vertices: verts), SCNGeometrySource(normals: normals),
                                         SCNGeometrySource(textureCoordinates: uv0), SCNGeometrySource(textureCoordinates: uv1)],
                               elements: [SCNGeometryElement(indices: idx, primitiveType: .triangles)])
-        let m = Self.turfMaterial(tint: nil, tileM: 1)
+        let real = Scenery.realistic ? Scenery.turf(rough: false) : nil
+        let m = Self.turfMaterial(tint: nil, tileM: real == nil ? 1 : Scenery.greenTileM, albedo: real?.albedo, normal: real?.normal)
         m.multiply.contents = Textures.overlay(for: g, lo: lo, hi: hi, stripeAngleRad: Double((g.seed ?? 0) % 628) / 100,
-                                               realistic: Scenery.realistic)
+                                               realistic: Scenery.realistic, realTurf: real != nil)
         m.multiply.mappingChannel = 1
         m.multiply.mipFilter = .linear
+        if real != nil { Scenery.blendRough(into: m, green: g, lo: lo, hi: hi) }
         m.isDoubleSided = false
         geo.materials = [m]
         let node = SCNNode(geometry: geo)
@@ -936,8 +938,10 @@ final class SceneKitGreen: GreenRenderer {
         return node
     }
 
-    static func turfMaterial(tint: NSColor?, tileM: Double) -> SCNMaterial {
-        let (albedo, normal) = Textures.grass()
+    static func turfMaterial(tint: NSColor?, tileM: Double, albedo realAlbedo: Any? = nil, normal realNormal: Any? = nil) -> SCNMaterial {
+        let drawn = Textures.grass()
+        let albedo: Any = realAlbedo ?? drawn.albedo
+        let normal: Any = realNormal ?? drawn.normal
         let m = SCNMaterial()
         // Lambert: grass has no shine to speak of. (Physically based turf picked up a sky-blue
         // sheen at the camera's low angle and went cyan on the TV in build 36.)
