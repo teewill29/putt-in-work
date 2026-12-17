@@ -187,9 +187,15 @@ enum Flagstick {
                            elements: [SCNGeometryElement(indices: idx, primitiveType: .triangles)])
     }
 
-    /// Wind direction for a green: steady per green (from its seed), so a hole always looks
-    /// the same.
-    static func windYaw(seed: UInt64?) -> Double { Double((seed ?? 3) % 628) / 100 }
+    /// Wind direction: across the line from ball to cup (`viewYaw`, the same yaw convention),
+    /// so the flag shows its face to the golfer, never edge-on. Which side and the few degrees
+    /// off square come from the green's seed, so a hole always looks the same.
+    static func windYaw(seed: UInt64?, viewYaw: Double) -> Double {
+        let s = seed ?? 3
+        let side = s % 2 == 0 ? Double.pi / 2 : -Double.pi / 2
+        let jitter = Double(Int((s / 2) % 61) - 30) / 100
+        return viewYaw + side + jitter
+    }
 
     /// Yellow pennant over a black one, the stick side at u = 0 (left). Transparent elsewhere.
     private static func pennant() -> NSImage {

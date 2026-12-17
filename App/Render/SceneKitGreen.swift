@@ -310,7 +310,6 @@ final class SceneKitGreen: GreenRenderer {
         cameraPlaced = false
         if Scenery.realistic { applyLook(Scenery.lookIndex(forGreenID: id, seed: g.seed)) }
         setFlag(design: Flagstick.designIndex(forGreenID: id, seed: g.seed))
-        flagWind.eulerAngles.y = CGFloat(Flagstick.windYaw(seed: g.seed))
         let t = buildTerrain(g)
         scene.rootNode.addChildNode(t.node)
         terrain = t.node
@@ -352,6 +351,13 @@ final class SceneKitGreen: GreenRenderer {
         cupNode.position = pos(c)
         orient(cupNode, at: c)
         flagNode.position = pos(c)
+        // The flag flies across the golfer's view so its whole face shows (owner, build 72:
+        // Hollow's flag blew straight at the camera and read as a sliver).
+        let pb = pos(b), pc = pos(c)
+        let dx = Double(pc.x - pb.x), dz = Double(pc.z - pb.z)
+        if dx * dx + dz * dz > 1e-6 {
+            flagWind.eulerAngles.y = CGFloat(Flagstick.windYaw(seed: green?.seed, viewYaw: atan2(-dz, dx)))
+        }
         buildZoneRing()
         showAim(aim)
         squareGrid()
