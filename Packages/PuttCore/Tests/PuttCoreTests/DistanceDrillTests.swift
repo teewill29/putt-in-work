@@ -40,6 +40,89 @@ final class CupCaptureTests: XCTestCase {
         XCTAssertEqual(roll(atEdge: 1.2, offset: Cup.radiusM - 0.01).outcome, .stopped)
         XCTAssertEqual(roll(atEdge: 0.3, offset: Cup.radiusM - 0.01).outcome, .holed)
     }
+
+    // MARK: Lip-outs (owner, Dec 17 2026: a firm putt over the edge rolled straight on)
+
+    /// Direction of travel after the ball leaves the cup.
+    private func exitHeadingDeg(_ r: RollResult) -> Double? {
+        guard let i = r.samples.firstIndex(where: { $0.position.x > 0 && $0.position.length > Cup.radiusM + 5e-5 }) else { return nil }
+        let v = r.samples[i].velocity
+        return atan2(v.y, v.x) * 180 / .pi
+    }
+
+    func testLipOutTurnsAroundTheCupAndSlows() throws {
+        // Catching the right side of the cup (y < 0) with pace: it spins out to the left, round the cup.
+        let r = roll(atEdge: 1.2, offset: -0.04)
+        XCTAssertEqual(r.outcome, .stopped)
+        let heading = try XCTUnwrap(exitHeadingDeg(r))
+        print(String(format: "lip-out at 1.2 m/s, 4 cm off center: leaves heading %.1f°", heading))
+        XCTAssertGreaterThan(heading, 5)
+        XCTAssertLessThan(heading, 120)
+        // Mirror image on the left side.
+        let l = roll(atEdge: 1.2, offset: 0.04)
+        XCTAssertEqual(try XCTUnwrap(exitHeadingDeg(l)), -heading, accuracy: 0.5)
+        // Slower than it came in.
+        let exit = r.samples.first { $0.position.x > 0 && $0.position.length > Cup.radiusM + 5e-5 }!
+        XCTAssertLessThan(exit.velocity.length, 1.2)
+        // It stops well short of where the straight-through ball (no cup) would.
+        let free = sim.simulate(on: green, from: Vec2(-0.2, -0.04), launchSpeedMps: r.samples[0].velocity.length, directionRad: 0)
+        XCTAssertLessThan(r.finalPosition.x, free.finalPosition.x - 0.2)
+    }
+
+    func testCenterLipOutCarriesStraightOnSlower() throws {
+        let r = roll(atEdge: 2.0)
+        XCTAssertEqual(r.outcome, .stopped)
+        XCTAssertEqual(try XCTUnwrap(exitHeadingDeg(r)), 0, accuracy: 0.1)
+        let exit = r.samples.first { $0.position.x > 0 && $0.position.length > Cup.radiusM + 5e-5 }!
+        XCTAssertLessThan(exit.velocity.length, 1.5)
+        XCTAssertGreaterThan(exit.velocity.length, 1.0)
+    }
+
+    /// The speed a putt can carry and still drop falls the further off center it catches the cup.
+    func testCaptureSpeedFallsOffCenter() {
+        func fastestHoled(offset: Double) -> Double {
+            var lo = 0.02, hi = 2.5
+            for _ in 0..<30 {
+                let mid = (lo + hi) / 2
+                if roll(atEdge: mid, offset: offset).outcome == .holed { lo = mid } else { hi = mid }
+            }
+            return lo
+        }
+        let center = fastestHoled(offset: 0), two = fastestHoled(offset: 0.02), four = fastestHoled(offset: 0.04)
+        let edge = fastestHoled(offset: 0.05)
+        print(String(format: "capture speed: center %.2f, 2 cm off %.2f, 4 cm off %.2f, 5 cm off %.2f m/s", center, two, four, edge))
+        XCTAssertEqual(center, 1.64, accuracy: 0.05)  // PHYSICS.md: 0.108 m / 0.066 s
+        XCTAssertLessThan(two, center)
+        XCTAssertLessThan(four, two)
+        XCTAssertLessThan(edge, four)
+        XCTAssertGreaterThan(edge, 0.05)
+    }
+
+    func testLipOutCanDropInTheNextCup() throws {
+        // Cup pong: a lip-out off one cup rolls on and drops in the cup its new line reaches.
+        let lip = roll(atEdge: 0.9, offset: -0.04)
+        XCTAssertEqual(lip.outcome, .stopped)
+        let after = try XCTUnwrap(lip.samples.first { $0.position.x > 0 && $0.position.length > Cup.radiusM + 5e-5 })
+        let next = after.position + after.velocity.normalized * 0.2
+        let start = Vec2(-0.2, -0.04)
+        let r = sim.simulate(on: green, from: start, initialVelocity: lip.samples[0].velocity, cups: [.zero, next])
+        XCTAssertEqual(r.outcome, .holed)
+        XCTAssertEqual(r.cupIndex, 1)
+    }
+
+    func testRimExitRules() throws {
+        let n = Vec2(1, 0)
+        // Not enough outward speed to climb the depth it fell: falls back in.
+        XCTAssertNil(RollSimulator.rimExit(velocity: Vec2(0.1, 0.5), outward: n, dropM: 0.005))
+        // Moving away from the rim already (can't happen at the far rim): treated as in.
+        XCTAssertNil(RollSimulator.rimExit(velocity: Vec2(-0.5, 0.5), outward: n, dropM: 0))
+        let out = try XCTUnwrap(RollSimulator.rimExit(velocity: Vec2(1, 0.5), outward: n, dropM: 0.005))
+        XCTAssertEqual(out.y, 0.5 * RollSimulator.rimAlongKeep, accuracy: 1e-12)
+        XCTAssertEqual(out.x, (1 - 10.0 / 7.0 * 9.81 * 0.005).squareRoot() * RollSimulator.rimOutwardKeep, accuracy: 1e-12)
+        // A ball 1 cm inside the rim can sink only 2.5 mm, however long it hangs there.
+        XCTAssertEqual(RollSimulator.dropDepthM(overHoleSec: 1, maxInsideM: 0.01), 0.00249, accuracy: 1e-5)
+        XCTAssertEqual(RollSimulator.dropDepthM(overHoleSec: 0.02, maxInsideM: 0.05), 0.5 * 9.81 * 0.0004, accuracy: 1e-12)
+    }
 }
 
 final class DistanceDrillTests: XCTestCase {

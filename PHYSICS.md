@@ -47,6 +47,11 @@ Each step, check whether the ball's center is inside the cup circle.
 - While the center is over the hole, the ball is falling: no friction or slope force, it moves in a straight line.
 - Track time spent over the hole. The ball is **holed** if it stays over the hole for at least `t_drop = sqrt(2·R_b / g)` ≈ 0.066 s, which means it has dropped about a ball radius before reaching the far edge. It's also holed if it stops over the hole.
 - Otherwise it **lips out** and continues with its velocity (v1). Lip-out deflection is a later refinement.
+- **Lip-outs (owner, Dec 17 2026; replaces the line above):** a firm putt that crossed the edge rolled straight on at full speed. Now:
+  - *How far it drops:* the ball's center sinks ½·g·t² while over the hole, but while it's less than a ball radius inside the rim it rests on the rim edge and can sink no lower than R_b − √(R_b² − s²) (s = how far inside the rim it got). Holed once it has dropped a ball radius, or if it stops over the hole.
+  - *At the far rim:* it must climb back out of that depth with its speed away from the cup (v_n, along the rim's normal there), pivoting on the edge: ½·(7/5)·v_n² > g·drop. If not, it falls back in (holed).
+  - *If it climbs out:* it leaves with √(v_n² − (10/7)·g·drop) × 0.7 outward and its speed along the rim × 0.9 (`RollSimulator.rimOutwardKeep`, `rimAlongKeep`; estimates, to tune against real lip-outs). Losing most of v_n turns it around the cup, so it spins out slower and in a new direction, and in cup pong can drop in the next cup.
+  - Capture speed vs. how far off center the ball catches the cup (tests `CupCaptureTests`): 1.62 m/s dead center, 1.51 at 2 cm, 0.40 at 4 cm, 0.19 at 5 cm (the edge). A lip-out at 1.2 m/s, 4 cm off center, leaves turned 8.6° round the cup.
 - **Built** in `RollSimulator` (Dec 2026, for the Phase 1 distance drill): `simulate(…, cup:)` returns `.holed`. Tests: center at 1.5 m/s drops, 1.8 lips out, a center 1 mm outside the cup never drops, 1 cm inside the edge drops at 0.3 m/s and lips out at 1.2.
 
 Check: a dead-center putt crosses 0.108 m of hole, so the maximum make speed is 0.108 / 0.066 ≈ 1.64 m/s. Off-center putts cross a shorter chord and have a lower limit. That matches the well-known result that firm putts only drop near the center.

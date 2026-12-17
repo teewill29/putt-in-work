@@ -56,11 +56,46 @@ public struct RollSimulator: Sendable {
     /// Time a ball must spend over the hole to drop about a ball radius: √(2·R_b / g).
     public static let dropTimeSec = (2 * Ball.radiusM / Physics.gravityMps2).squareRoot()
 
+    /// Share of the outward speed left after the ball climbs over the far rim (owner, Dec 17
+    /// 2026: lip-outs). An estimate, to tune against real lip-outs: the rim is a hard edge and the
+    /// ball strikes it partly from below.
+    public static let rimOutwardKeep = 0.7
+    /// Share of the speed along the rim that survives the rub on the lip (estimate).
+    public static let rimAlongKeep = 0.9
+
+    /// How far the ball's center has dropped below the green after `overHoleSec` over the hole,
+    /// when its center got at most `maxInsideM` inside the rim. It can't fall faster than free
+    /// fall, and while its center is less than a ball radius inside it rests on the rim edge, so
+    /// it can sink no lower than R_b − √(R_b² − s²): a ball that only clips the edge barely dips.
+    public static func dropDepthM(overHoleSec: Double, maxInsideM: Double) -> Double {
+        let free = 0.5 * Physics.gravityMps2 * overHoleSec * overHoleSec
+        guard maxInsideM < Ball.radiusM else { return free }
+        let s = max(0, maxInsideM)
+        let onRim = Ball.radiusM - (Ball.radiusM * Ball.radiusM - s * s).squareRoot()
+        return min(free, onRim)
+    }
+
+    /// The ball's center reaches the far rim having dropped `dropM`: it climbs back out only if
+    /// its speed away from the cup (along `outward`, the rim's normal there) can lift it,
+    /// ½·(7/5)·v_n² > g·drop (it pivots on the rim edge, so it carries its rolling inertia). Then
+    /// it leaves with what's left of v_n, cut by `rimOutwardKeep`, and its speed along the rim
+    /// cut by `rimAlongKeep`: losing most of v_n turns it around the cup (the spin-out or the
+    /// horseshoe). nil = it can't climb out: holed.
+    public static func rimExit(velocity v: Vec2, outward n: Vec2, dropM: Double) -> Vec2? {
+        let vn = v.dot(n)
+        let vt = v - n * vn
+        let left = vn * vn - (10.0 / 7.0) * Physics.gravityMps2 * max(0, dropM)
+        guard vn > 0, left > 0 else { return nil }
+        return n * (left.squareRoot() * rimOutwardKeep) + vt * rimAlongKeep
+    }
+
     /// Rolls the ball until it stops, drops into `cup` (if given) or times out.
     ///
     /// Cup (PHYSICS.md section 3): while the ball's center is over the hole there's no friction
-    /// or slope force, it moves straight. It's holed after `dropTimeSec` over the hole, or if it
-    /// stops there; leaving the hole sooner is a lip-out and the roll carries on.
+    /// or slope force, it moves straight while it drops (`dropDepthM`). It's holed once it has
+    /// dropped a ball radius, or if it stops there. Reaching the far rim sooner, it must climb
+    /// out (`rimExit`): too slow and it falls back in; otherwise it lips out, slower and turned
+    /// around the cup, and the roll carries on (into another cup, in cup pong).
     /// Further than any putt: a roll past this from its start is stopped (reported timed out).
     static let runawayM = 200.0
 
@@ -87,7 +122,8 @@ public struct RollSimulator: Sendable {
         var pathLength = 0.0
         var samples = [RollSample(timeSec: 0, position: p, velocity: v)]
         var nextSampleT = sampleIntervalSec
-        var overHoleSec = 0.0
+        // The cup the ball's center is over, how long it's been there and how far inside the rim it got.
+        var overHole: (cup: Int, sec: Double, maxInsideM: Double)?
 
         func holeIndex(_ p: Vec2) -> Int? { cups.firstIndex { (p - $0).length < Cup.radiusM } }
 
@@ -98,24 +134,45 @@ public struct RollSimulator: Sendable {
 
         while t < maxDurationSec {
             if let hole = holeIndex(p) {
-                // Falling: straight line, no forces, until it drops or crosses the far edge.
-                if overHoleSec >= Self.dropTimeSec || v.length < Physics.stopSpeedMps {
+                // Falling: straight line, no forces, until it drops or reaches the far rim.
+                let c = cups[hole]
+                var over = overHole?.cup == hole ? overHole! : (cup: hole, sec: 0.0, maxInsideM: 0.0)
+                over.maxInsideM = max(over.maxInsideM, Cup.radiusM - (p - c).length)
+                if Self.dropDepthM(overHoleSec: over.sec, maxInsideM: over.maxInsideM) >= Ball.radiusM
+                    || v.length < Physics.stopSpeedMps {
                     samples.append(RollSample(timeSec: t, position: p, velocity: v))
                     return RollResult(outcome: .holed, finalPosition: p, durationSec: t, pathLengthM: pathLength,
                                       samples: samples, cupIndex: hole)
                 }
+                let before = p
                 let dp = v * dt
                 p += dp
                 pathLength += dp.length
                 t += dt
-                overHoleSec += dt
+                over.sec += dt
+                overHole = over
+                if (p - c).length >= Cup.radiusM {
+                    // The far rim: climb out (lip-out) or fall back in.
+                    let n = (p - c).normalized
+                    let drop = Self.dropDepthM(overHoleSec: over.sec, maxInsideM: over.maxInsideM)
+                    guard let out = Self.rimExit(velocity: v, outward: n, dropM: drop) else {
+                        samples.append(RollSample(timeSec: t, position: before, velocity: .zero))
+                        return RollResult(outcome: .holed, finalPosition: before, durationSec: t, pathLengthM: pathLength,
+                                          samples: samples, cupIndex: hole)
+                    }
+                    p = c + n * (Cup.radiusM + 1e-4)
+                    v = out
+                    overHole = nil
+                    samples.append(RollSample(timeSec: t, position: p, velocity: v))
+                    continue
+                }
                 if t >= nextSampleT {
                     samples.append(RollSample(timeSec: t, position: p, velocity: v))
                     nextSampleT += sampleIntervalSec
                 }
                 continue
             }
-            overHoleSec = 0
+            overHole = nil
             if isAtRest(p, v) {
                 samples.append(RollSample(timeSec: t, position: p, velocity: .zero))
                 return RollResult(outcome: .stopped, finalPosition: p, durationSec: t, pathLengthM: pathLength, samples: samples)
