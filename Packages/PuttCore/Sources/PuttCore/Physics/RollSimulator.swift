@@ -24,6 +24,8 @@ public struct RollResult: Sendable {
     public var pathLengthM: Double
     /// Samples every `sampleIntervalSec`, plus the final state. For rendering and replay.
     public var samples: [RollSample]
+    /// Which of the cups it dropped in (index into the `cups` given to the simulator), when holed.
+    public var cupIndex: Int? = nil
 }
 
 /// Time-stepped roll simulation: `a = −a_r · v̂ − (5/7) · g · ∇h`.
@@ -63,6 +65,18 @@ public struct RollSimulator: Sendable {
     static let runawayM = 200.0
 
     public func simulate(on surface: Surface, from start: Vec2, initialVelocity: Vec2, cup: Vec2? = nil) -> RollResult {
+        simulate(on: surface, from: start, initialVelocity: initialVelocity, cups: cup.map { [$0] } ?? [])
+    }
+
+    /// The same with several cups (cup pong's rack). Cups must not overlap. Each one acts on its
+    /// own exactly like the single cup: a ball crossing one without dropping rolls on, and can
+    /// drop in the next.
+    public func simulate(on surface: Surface, from start: Vec2, launchSpeedMps: Double, directionRad: Double,
+                         cups: [Vec2]) -> RollResult {
+        simulate(on: surface, from: start, initialVelocity: Vec2.unit(angleRad: directionRad) * max(0, launchSpeedMps), cups: cups)
+    }
+
+    public func simulate(on surface: Surface, from start: Vec2, initialVelocity: Vec2, cups: [Vec2]) -> RollResult {
         let dt = timeStepSec
         let g = Physics.gravityMps2
         let k = Physics.rollingSlopeFactor
@@ -75,7 +89,7 @@ public struct RollSimulator: Sendable {
         var nextSampleT = sampleIntervalSec
         var overHoleSec = 0.0
 
-        func overHole(_ p: Vec2) -> Bool { cup.map { (p - $0).length < Cup.radiusM } ?? false }
+        func holeIndex(_ p: Vec2) -> Int? { cups.firstIndex { (p - $0).length < Cup.radiusM } }
 
         func isAtRest(_ p: Vec2, _ v: Vec2) -> Bool {
             guard v.length < Physics.stopSpeedMps else { return false }
@@ -83,11 +97,12 @@ public struct RollSimulator: Sendable {
         }
 
         while t < maxDurationSec {
-            if overHole(p) {
+            if let hole = holeIndex(p) {
                 // Falling: straight line, no forces, until it drops or crosses the far edge.
                 if overHoleSec >= Self.dropTimeSec || v.length < Physics.stopSpeedMps {
                     samples.append(RollSample(timeSec: t, position: p, velocity: v))
-                    return RollResult(outcome: .holed, finalPosition: p, durationSec: t, pathLengthM: pathLength, samples: samples)
+                    return RollResult(outcome: .holed, finalPosition: p, durationSec: t, pathLengthM: pathLength,
+                                      samples: samples, cupIndex: hole)
                 }
                 let dp = v * dt
                 p += dp
