@@ -680,3 +680,159 @@ public struct AroundTheWorld: Sendable {
         return Green(name: "Around the World", seed: seed, stimpFt: stimpFt, outline: outline, heights: heights, cups: [.zero])
     }
 }
+
+// MARK: - Land Grab
+
+/// Land Grab (owner, Dec 17 2026; rules after Ataxx/Hexxagon's captures): a 2×5 grid of 2 ft
+/// squares, near edge at the set distance. The two players take turns picking squares until each
+/// owns five (or they're dealt at random). Then they take turns putting: a putt that stops in an
+/// opponent's square that shares an edge with one of yours steals it, and any of his squares
+/// that are then boxed in (every neighbor yours) flip too. A square just stolen can't be stolen
+/// straight back on the next putt. Win by owning all ten, or the most after ten putts each
+/// (level = a draw).
+public struct LandGrab: Sendable {
+    public enum Outcome: Sendable, Equatable {
+        /// Stole `square`; `flipped` are the boxed-in squares that came with it.
+        case stole(square: Int, flipped: [Int])
+        /// Stopped in his square, but none of yours touches it.
+        case notTouching(square: Int)
+        /// Stopped in the square he just lost (locked for this putt).
+        case locked(square: Int)
+        /// Stopped in one of his own squares.
+        case own(square: Int)
+        case missed
+    }
+
+    public static let rows = 2
+    public static let cols = 5
+    public static let squaresEach = 5
+    public static let defaultPuttsEach = 10
+
+    public let nearM: Double
+    public let squareM: Double
+    public let puttsEach: Int
+    /// Owner of each square (0 or 1), nil while still being picked. Numbered row by row from the
+    /// near left: row 0 is the near row.
+    public private(set) var owner: [Int?] = Array(repeating: nil, count: rows * cols)
+    public private(set) var turn = 0
+    public private(set) var putts = [0, 0]
+    /// The square stolen by the last putt: the other player can't take it back on his next one.
+    public private(set) var lockedSquare: Int?
+    public private(set) var winner: Int?
+    public private(set) var isOver = false
+
+    public init(nearFt: Double = GameDistance.defaultFt, squareFt: Double = 2, puttsEach: Int = defaultPuttsEach) {
+        nearM = Units.meters(fromFeet: nearFt)
+        squareM = Units.meters(fromFeet: squareFt)
+        self.puttsEach = max(1, puttsEach)
+    }
+
+    // MARK: Board
+
+    public var squareCount: Int { Self.rows * Self.cols }
+
+    public func center(of i: Int) -> Vec2 {
+        let row = Double(i / Self.cols), col = Double(i % Self.cols)
+        return Vec2(nearM + (row + 0.5) * squareM, (2 - col) * squareM)
+    }
+
+    public func square(at p: Vec2) -> Int? {
+        let along = (p.x - nearM) / squareM
+        let across = (2.5 * squareM - p.y) / squareM
+        guard along >= 0, along < Double(Self.rows), across >= 0, across < Double(Self.cols) else { return nil }
+        return Int(along) * Self.cols + Int(across)
+    }
+
+    public var farM: Double { nearM + Double(Self.rows) * squareM }
+
+    /// Squares sharing an edge with `i`.
+    public static func neighbors(of i: Int) -> [Int] {
+        let r = i / cols, c = i % cols
+        var out: [Int] = []
+        if r > 0 { out.append(i - cols) }
+        if r < rows - 1 { out.append(i + cols) }
+        if c > 0 { out.append(i - 1) }
+        if c < cols - 1 { out.append(i + 1) }
+        return out
+    }
+
+    public func count(_ player: Int) -> Int { owner.filter { $0 == player }.count }
+
+    // MARK: Picking
+
+    public var picking: Bool { owner.contains { $0 == nil } }
+
+    /// The player to pick (alternating, first player first) picks `square`. False if it's taken
+    /// or picking is over.
+    @discardableResult
+    public mutating func pick(_ square: Int) -> Bool {
+        guard picking, square >= 0, square < squareCount, owner[square] == nil else { return false }
+        owner[square] = turn
+        turn = 1 - turn
+        if !picking { turn = 0 }
+        return true
+    }
+
+    /// Deals the squares at random, five each.
+    public mutating func deal(rng: inout SplitMix64) {
+        var order = Array(0..<squareCount)
+        for i in stride(from: order.count - 1, to: 0, by: -1) {
+            let j = Int(rng.next() % UInt64(i + 1))
+            order.swapAt(i, j)
+        }
+        owner = Array(repeating: nil, count: squareCount)
+        for (k, s) in order.enumerated() { owner[s] = k % 2 }
+        turn = 0
+    }
+
+    // MARK: Putting
+
+    /// Opponent squares the player to putt may steal now.
+    public var targets: [Int] {
+        guard !picking, !isOver else { return [] }
+        let me = turn
+        return owner.indices.filter { s in
+            owner[s] == 1 - me && s != lockedSquare && Self.neighbors(of: s).contains { owner[$0] == me }
+        }
+    }
+
+    @discardableResult
+    public mutating func play(restingAt p: Vec2) -> Outcome {
+        guard !picking, !isOver else { return .missed }
+        let me = turn
+        putts[me] += 1
+        var outcome = Outcome.missed
+        var stolen: Int?
+        if let s = square(at: p) {
+            if owner[s] == me {
+                outcome = .own(square: s)
+            } else if s == lockedSquare {
+                outcome = .locked(square: s)
+            } else if !Self.neighbors(of: s).contains(where: { owner[$0] == me }) {
+                outcome = .notTouching(square: s)
+            } else {
+                owner[s] = me
+                stolen = s
+                // Boxed in: every neighbor now his.
+                var flipped: [Int] = []
+                for q in owner.indices where owner[q] == 1 - me {
+                    if Self.neighbors(of: q).allSatisfy({ owner[$0] == me }) { flipped.append(q) }
+                }
+                for q in flipped { owner[q] = me }
+                outcome = .stole(square: s, flipped: flipped)
+            }
+        }
+        lockedSquare = stolen
+        if count(me) == squareCount {
+            winner = me
+            isOver = true
+        } else if putts[0] >= puttsEach && putts[1] >= puttsEach {
+            isOver = true
+            let a = count(0), b = count(1)
+            winner = a == b ? nil : (a > b ? 0 : 1)
+        } else {
+            turn = 1 - me
+        }
+        return outcome
+    }
+}

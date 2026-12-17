@@ -347,3 +347,87 @@ final class AroundTheWorldTests: XCTestCase {
         }
     }
 }
+
+final class LandGrabTests: XCTestCase {
+    func testGridAndNeighbors() {
+        let g = LandGrab(nearFt: 10)
+        for i in 0..<10 { XCTAssertEqual(g.square(at: g.center(of: i)), i) }
+        // Near row, far left: 10–12 ft out, 3–5 ft left.
+        XCTAssertEqual(g.square(at: Vec2(Units.meters(fromFeet: 11), Units.meters(fromFeet: 4))), 0)
+        XCTAssertNil(g.square(at: Vec2(Units.meters(fromFeet: 14.1), 0)))
+        XCTAssertNil(g.square(at: Vec2(Units.meters(fromFeet: 11), Units.meters(fromFeet: 5.1))))
+        XCTAssertEqual(Set(LandGrab.neighbors(of: 0)), [1, 5])
+        XCTAssertEqual(Set(LandGrab.neighbors(of: 7)), [2, 6, 8])
+        XCTAssertEqual(Set(LandGrab.neighbors(of: 9)), [4, 8])
+    }
+
+    func testPickAndDeal() {
+        var g = LandGrab()
+        XCTAssertTrue(g.pick(0))
+        XCTAssertFalse(g.pick(0))
+        XCTAssertEqual(g.turn, 1)
+        for s in 1..<10 { g.pick(s) }
+        XCTAssertFalse(g.picking)
+        XCTAssertEqual(g.count(0), 5)
+        XCTAssertEqual(g.count(1), 5)
+        XCTAssertEqual(g.turn, 0)
+        var d = LandGrab()
+        var rng = SplitMix64(seed: 9)
+        d.deal(rng: &rng)
+        XCTAssertFalse(d.picking)
+        XCTAssertEqual(d.count(0), 5)
+    }
+
+    /// Picks: player 0 takes the near row, player 1 the far row.
+    private func rows() -> LandGrab {
+        var g = LandGrab(puttsEach: 3)
+        for k in 0..<5 { g.pick(k); g.pick(k + 5) }
+        return g
+    }
+
+    func testStealNeedsAnEdgeAndFlipsBoxedIn() {
+        var g = rows()
+        // Player 0 steals 5 (above his 0): touching, so it's his. Square 5's far-row neighbor 6 isn't boxed in.
+        XCTAssertEqual(g.play(restingAt: g.center(of: 5)), .stole(square: 5, flipped: []))
+        // Player 1 can't take 5 straight back (locked), and lands there.
+        XCTAssertEqual(g.play(restingAt: g.center(of: 5)), .locked(square: 5))
+        // Player 0 steals 7; then 6 has neighbors 1, 5, 7: all his, so it flips.
+        XCTAssertEqual(g.play(restingAt: g.center(of: 7)), .stole(square: 7, flipped: [6]))
+        XCTAssertEqual(g.count(0), 8)
+        // Player 1 putts into his own square 9, then 0 misses.
+        XCTAssertEqual(g.play(restingAt: g.center(of: 9)), .own(square: 9))
+        XCTAssertEqual(g.play(restingAt: Vec2(1, 0)), .missed)
+        XCTAssertEqual(g.putts, [3, 2])
+        XCTAssertFalse(g.isOver)
+        // Player 1 steals 3 (under his 8) for the last putt; 4 (neighbors 3 and 9) is boxed in
+        // and flips too. 3 putts each, 6 to 4.
+        XCTAssertEqual(g.play(restingAt: g.center(of: 3)), .stole(square: 3, flipped: [4]))
+        XCTAssertEqual(g.count(0), 6)
+        XCTAssertTrue(g.isOver)
+        XCTAssertEqual(g.winner, 0)
+    }
+
+    func testNotTouchingAndTargets() {
+        var g = LandGrab()
+        // Player 0: 0,1,2,3,4 (near row) except swap: give player 0 the left column and corners.
+        for s in [0, 9, 5, 8, 1, 7, 6, 3, 2, 4] { g.pick(s) }
+        // Player 0 owns 0,5,1,6,2; player 1 owns 9,8,7,3,4.
+        XCTAssertEqual(Set(g.targets), [7, 3])
+        XCTAssertEqual(g.play(restingAt: g.center(of: 9)), .notTouching(square: 9))
+    }
+
+    func testTakingEverythingWins() {
+        var g = LandGrab()
+        for s in [0, 1, 5, 6, 2, 3, 7, 8, 4, 9] { g.pick(s) }
+        // 0: 0,5,2,7,4  1: 1,6,3,8,9. Player 0 steals 1 → 6 boxed (1,5,7 his) flips? 6's neighbors 1,5,7: yes.
+        XCTAssertEqual(g.play(restingAt: g.center(of: 1)), .stole(square: 1, flipped: [6]))
+        g.play(restingAt: Vec2(1, 0))  // player 1 misses
+        // Steal 3: then 8 (3,7,9) not boxed (9 is his); steal 9 later.
+        XCTAssertEqual(g.play(restingAt: g.center(of: 3)), .stole(square: 3, flipped: []))
+        g.play(restingAt: Vec2(1, 0))
+        // Steal 9: 8's neighbors 3,7,9 all his → flips, and that's all ten.
+        XCTAssertEqual(g.play(restingAt: g.center(of: 9)), .stole(square: 9, flipped: [8]))
+        XCTAssertEqual(g.winner, 0)
+        XCTAssertTrue(g.isOver)
+    }
+}
