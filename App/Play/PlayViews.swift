@@ -17,7 +17,9 @@ struct TVHUD: View {
     }
 
     @ViewBuilder private var screen: some View {
-        if let m = play.mainMenu {
+        if let p = play.profileScreen {
+            ProfileView(m: p, actions: play.profileActions)
+        } else if let m = play.mainMenu {
             MainMenuView(m: m, actions: play.mainMenuActions)
         } else if let m = play.courseSelect {
             CourseSelectView(model: m, actions: play.courseSelectActions)
@@ -277,6 +279,7 @@ struct PlayPanel: View {
                     Button("Open sessions folder") { play.openSessionsFolder() }
                     Spacer()
                 }
+                PlayersRow(play: play)
                 if !play.statsLines.isEmpty {
                     Text(play.statsLines.joined(separator: "  ·  ")).font(.callout)
                 }
@@ -321,5 +324,64 @@ struct SimPanel: ViewModifier {
                 }
             }
             .shadow(color: .black.opacity(0.35), radius: 12 * k, y: 4 * k)
+    }
+}
+
+/// Players in the Mac window: who's putting, add, rename, remove. Each player's rounds and putts
+/// are saved in his own folder; the TV's Stats screen shows them.
+struct PlayersRow: View {
+    @ObservedObject var play: PlayController
+    @State private var newName = ""
+    @State private var renaming = false
+    @State private var renameText = ""
+    @State private var confirmRemove = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text("Player").font(.headline)
+            Picker("", selection: Binding(get: { play.roster.currentID },
+                                          set: { play.switchPlayer(to: $0) })) {
+                ForEach(play.roster.players) { Text($0.name).tag($0.id) }
+            }
+            .frame(width: 180)
+            .disabled(play.rolling)
+            if renaming {
+                TextField("New name", text: $renameText, onCommit: rename).frame(width: 150)
+                Button("Save", action: rename)
+                Button("Cancel") { renaming = false }
+            } else {
+                Button("Rename…") {
+                    renameText = play.roster.current.name
+                    renaming = true
+                }
+            }
+            Divider().frame(height: 22)
+            TextField("New player", text: $newName, onCommit: add).frame(width: 150)
+            Button("Add player", action: add).disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
+            Divider().frame(height: 22)
+            Button("Remove \(play.roster.current.name)…") { confirmRemove = true }
+                .disabled(play.roster.players.count < 2)
+            Button("Stats on the TV") { play.openProfiles() }.disabled(!play.isOpen)
+            if let n = play.playerNote { Text(n).font(.callout).foregroundColor(.orange) }
+            Spacer()
+        }
+        .alert("Remove \(play.roster.current.name)?", isPresented: $confirmRemove) {
+            Button("Remove", role: .destructive) { play.removePlayer(play.roster.currentID) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Their saved rounds and putts stay on disk in the Players folder, but the app stops showing them.")
+        }
+    }
+
+    private func add() {
+        let name = newName
+        if play.addPlayer(name) == nil {
+            newName = ""
+            if let p = play.roster.players.last { play.switchPlayer(to: p.id) }
+        }
+    }
+
+    private func rename() {
+        if play.renamePlayer(play.roster.currentID, to: renameText) == nil { renaming = false }
     }
 }

@@ -10,7 +10,8 @@ extension PlayController {
             inProgress = r.course.name + " · thru \(r.scorecard.count)"
         }
         return MainMenuModel(selected: menuIndex, matCheckedAt: matCheckedAt, launchedAt: Self.launchedAt,
-                             roundInProgress: inProgress, courseNames: Self.courses.map(\.name))
+                             roundInProgress: inProgress, courseNames: Self.courses.map(\.name),
+                             playerName: roster.current.name, playerCount: roster.players.count)
     }
 
     var mainMenuActions: MainMenuActions {
@@ -18,11 +19,19 @@ extension PlayController {
     }
 
     var roundHUD: RoundHUDModel? {
-        guard modeChoice.isRound, !selecting, !menuOpen, let r = round else { return nil }
-        return RoundHUDModel.make(round: r, map: slopeMap, image: slopeImage, pinPoint: pinPoint, rolling: rolling,
-                                  lastHeadline: lastGreenHeadline, showHeadline: lastGreenPutt != nil && !lastGreenHeadline.isEmpty && !rolling && !r.holeDone,
-                                  status: statusText, statusColor: statusColor, notice: rejection ?? preparing,
-                                  gridOn: gridVisible, soundOn: soundOn)
+        guard modeChoice.isRound, !selecting, !menuOpen, !profileOpen, let r = round else { return nil }
+        var m = RoundHUDModel.make(round: r, map: slopeMap, image: slopeImage, pinPoint: pinPoint, rolling: rolling,
+                                   lastHeadline: lastGreenHeadline, showHeadline: lastGreenPutt != nil && !lastGreenHeadline.isEmpty && !rolling && !r.holeDone,
+                                   status: statusText, statusColor: statusColor, notice: rejection ?? preparing,
+                                   gridOn: gridVisible, soundOn: soundOn)
+        m.playerName = roundPlayerName
+        return m
+    }
+
+    /// The player the round belongs to (it stays his if someone else is picked mid-round).
+    var roundPlayerName: String {
+        let id = roundPlayerID ?? roster.currentID
+        return roster.players.first { $0.id == id }?.name ?? roster.current.name
     }
 
     var roundHUDActions: RoundHUDActions {
@@ -44,14 +53,14 @@ extension PlayController {
     }
 
     var scorecardScreen: ScorecardScreen? {
-        guard modeChoice.isRound, scorecardOpen, !rolling, !menuOpen, !selecting, let r = round,
+        guard modeChoice.isRound, scorecardOpen, !rolling, !menuOpen, !profileOpen, !selecting, let r = round,
               let card = scorecardModel else { return nil }
         return ScorecardScreen(card: card, courseName: r.course.name, stimpFt: r.green.stimpFt,
                                gimmeFt: Units.feet(fromMeters: r.gimmeM), maxStrokes: r.maxStrokes,
                                finished: r.isFinished, holeDone: r.holeDone,
                                headline: r.holeDone ? lastGreenHeadline : "",
                                headlineColor: lastGreenPutt.map(Self.greenResultColor) ?? .white,
-                               summary: liveSummary, statsTab: statsTab)
+                               summary: liveSummary, statsTab: statsTab, playerName: roundPlayerName)
     }
 
     var scorecardActions: ScorecardActions {
@@ -62,7 +71,7 @@ extension PlayController {
     }
 
     var numbers: NumbersModel? {
-        guard numbersOpen, !menuOpen, !rolling else { return nil }
+        guard numbersOpen, !menuOpen, !profileOpen, !rolling else { return nil }
         let h = shotHistory
         guard !h.isEmpty else { return nil }
         let title: String

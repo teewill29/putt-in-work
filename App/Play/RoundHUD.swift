@@ -34,6 +34,8 @@ struct RoundHUDModel {
     var mapPaths: [[CGPoint]]
     var gridOn: Bool
     var soundOn: Bool
+    /// Who's putting, for the hole badge: "Player 1 (+3)".
+    var playerName = ""
 }
 
 /// Taps on the in-play screen; nil = inert (snapshot).
@@ -188,6 +190,13 @@ struct RoundHUD: View {
 
     // MARK: Top right
 
+    /// "Player 1 (+3)", "Player 1 (E)", and just the name before the first hole is done.
+    static func badgeTitle(name: String, toPar: Int, played: Int) -> String {
+        guard played > 0 else { return name }
+        let par: String = toPar == 0 ? "E" : (toPar > 0 ? "+\(toPar)" : "\(toPar)")
+        return name + " (" + par + ")"
+    }
+
     private func holeBadge(_ k: CGFloat) -> some View {
         HStack(spacing: 0) {
             Text("\(m.hole)")
@@ -196,12 +205,17 @@ struct RoundHUD: View {
                 .frame(width: 92 * k, height: 92 * k)
                 .background(Color.white)
             VStack(alignment: .leading, spacing: 4 * k) {
-                Text(m.courseName).font(TVFont.make(28 * k, .bold)).lineLimit(1)
-                Text("PAR \(m.par) · " + PlayController.distanceText(m.distanceM).uppercased())
+                // Owner, Dec 16 2026: the name, then the score to par in parentheses.
+                Text(Self.badgeTitle(name: m.playerName.isEmpty ? m.courseName : m.playerName, toPar: m.toPar,
+                                     played: m.played))
+                    .font(TVFont.make(28 * k, .bold)).lineLimit(1).minimumScaleFactor(0.6)
+                Text((m.playerName.isEmpty ? "" : m.courseName.uppercased() + " · ") + "PAR \(m.par) · "
+                     + PlayController.distanceText(m.distanceM).uppercased())
                     .font(TVFont.make(19 * k, .semibold)).opacity(0.8)
+                    .lineLimit(1).minimumScaleFactor(0.6)
             }
             .padding(.horizontal, 20 * k)
-            .frame(width: 270 * k, height: 92 * k, alignment: .leading)
+            .frame(width: 340 * k, height: 92 * k, alignment: .leading)
             .background(Color(red: 0.05, green: 0.10, blue: 0.20).opacity(0.92))
         }
         .clipShape(RoundedRectangle(cornerRadius: 10 * k))

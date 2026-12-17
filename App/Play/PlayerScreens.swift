@@ -1,0 +1,187 @@
+import PuttCore
+import SwiftUI
+
+/// A player's saved rounds and putts, read from disk for the stats screen.
+struct PlayerData {
+    var history: PlayerHistory
+    var putts: [PuttRecord]
+}
+
+/// The stats screen's Putting filters, cycled with ←/→.
+struct ProfileFilter {
+    var label: String
+    var source: PuttStats.Source
+    var days: Int?
+
+    static let all: [ProfileFilter] = [
+        ProfileFilter(label: "All putts · all time", source: .all, days: nil),
+        ProfileFilter(label: "All putts · last 30 days", source: .all, days: 30),
+        ProfileFilter(label: "All putts · last 7 days", source: .all, days: 7),
+        ProfileFilter(label: "Rounds only", source: .rounds, days: nil),
+        ProfileFilter(label: "Practice only", source: .practice, days: nil),
+    ]
+}
+
+/// What the stats screen shows, as plain values (the CI snapshot renders it too).
+struct ProfileScreenModel {
+    var players: [Player]
+    var highlighted: Int
+    var currentID: UUID
+    var putting: Bool
+    var filterLabel: String
+    /// nil while the highlighted player's files load.
+    var history: PlayerHistory?
+    var stats: PuttStats?
+}
+
+struct ProfileActions {
+    var back: () -> Void
+    var highlight: (Int) -> Void
+    var playAs: (Int) -> Void
+    var tab: (Bool) -> Void
+    var filter: () -> Void
+}
+
+extension PlayController {
+    // MARK: Saving
+
+    /// The round as it stands, saved for the player who started it.
+    func saveRoundRecord(_ r: Round) {
+        guard let player = roundPlayerID else { return }
+        let rec = RoundRecord(round: r, distancesM: holeDistancesM, id: roundRecordID, playerID: player,
+                              startedAt: roundStartedAt)
+        playerNote = PlayerStore.saveRound(rec)
+        profileData[player] = nil  // read again next time the stats screen opens
+    }
+
+    // MARK: Managing players (Mac panel)
+
+    /// nil when done, else why not.
+    @discardableResult
+    func addPlayer(_ name: String) -> String? {
+        var r = roster
+        switch r.add(name: name) {
+        case .failure(let e): return e.description
+        case .success: return commit(r)
+        }
+    }
+
+    @discardableResult
+    func renamePlayer(_ id: UUID, to name: String) -> String? {
+        var r = roster
+        switch r.rename(id, to: name) {
+        case .failure(let e): return e.description
+        case .success: return commit(r)
+        }
+    }
+
+    @discardableResult
+    func removePlayer(_ id: UUID) -> String? {
+        var r = roster
+        let wasCurrent = r.currentID == id
+        switch r.remove(id) {
+        case .failure(let e): return e.description
+        case .success:
+            if wasCurrent { return switchPlayer(to: r.current.id, roster: r) }
+            return commit(r)
+        }
+    }
+
+    private func commit(_ r: PlayerRoster) -> String? {
+        roster = r
+        profileIndex = min(profileIndex, r.players.count - 1)
+        let note = PlayerStore.saveRoster(r)
+        playerNote = note
+        return note
+    }
+
+    /// Someone else steps up. A round in progress stays saved for whoever was playing it (half a
+    /// round counts its finished holes); the new player starts fresh from the menu.
+    @discardableResult
+    func switchPlayer(to id: UUID, roster given: PlayerRoster? = nil) -> String? {
+        var r = given ?? roster
+        let same = r.currentID == id && given == nil
+        r.select(id)
+        let note = commit(r)
+        guard !same else { return note }
+        if let rd = round, roundPlayerID != nil { saveRoundRecord(rd) }
+        newPlayerSession()
+        return note
+    }
+
+    // MARK: Stats screen
+
+    func openProfiles() {
+        menuOpen = false
+        scorecardOpen = false
+        numbersOpen = false
+        profileOpen = true
+        profileIndex = roster.players.firstIndex { $0.id == roster.currentID } ?? 0
+        loadProfileData()
+        showCurrent()
+    }
+
+    func closeProfiles() {
+        profileOpen = false
+        openMenu()
+    }
+
+    func profileMove(by d: Int) {
+        let n = roster.players.count
+        guard n > 0 else { return }
+        profileIndex = (profileIndex + d % n + n) % n
+        loadProfileData()
+    }
+
+    func profileNextFilter(back: Bool = false) {
+        let n = ProfileFilter.all.count
+        profileFilter = (profileFilter + (back ? n - 1 : 1)) % n
+        if !profilePutting { profilePutting = true }
+    }
+
+    /// Return on the stats screen: play as the highlighted player, back to the menu.
+    func profileChoose() {
+        guard profileIndex < roster.players.count else { return }
+        switchPlayer(to: roster.players[profileIndex].id)
+        closeProfiles()
+    }
+
+    private func loadProfileData() {
+        guard profileIndex < roster.players.count else { return }
+        let id = roster.players[profileIndex].id
+        guard profileData[id] == nil else { return }
+        Task { [weak self] in
+            let data: PlayerData = await Task.detached(priority: .userInitiated) {
+                PlayerData(history: PlayerHistory(rounds: PlayerStore.loadRounds(id)), putts: PlayerStore.loadPutts(id))
+            }.value
+            self?.profileData[id] = data
+        }
+    }
+
+    var profileScreen: ProfileScreenModel? {
+        guard profileOpen, !roster.players.isEmpty else { return nil }
+        let i = min(profileIndex, roster.players.count - 1)
+        let f = ProfileFilter.all[profileFilter % ProfileFilter.all.count]
+        let data = profileData[roster.players[i].id]
+        let since = f.days.map { Date().addingTimeInterval(-Double($0) * 86_400) }
+        return ProfileScreenModel(players: roster.players, highlighted: i, currentID: roster.currentID,
+                                  putting: profilePutting, filterLabel: f.label, history: data?.history,
+                                  stats: data.map { PuttStats(records: $0.putts, source: f.source, since: since) })
+    }
+
+    var profileActions: ProfileActions {
+        ProfileActions(back: { [weak self] in self?.closeProfiles() },
+                       highlight: { [weak self] i in
+                           guard let self else { return }
+                           self.profileIndex = i
+                           self.loadProfileData()
+                       },
+                       playAs: { [weak self] i in
+                           guard let self else { return }
+                           self.profileIndex = i
+                           self.profileChoose()
+                       },
+                       tab: { [weak self] on in self?.profilePutting = on },
+                       filter: { [weak self] in self?.profileNextFilter() })
+    }
+}

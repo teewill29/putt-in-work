@@ -139,9 +139,10 @@ enum SnapshotRunner {
             r.showOverview(ball: h0.start, cup: g0.cups[h0.cupIndex])
             composite("screen-menu", AnyView(MainMenuView(m: MainMenuModel(selected: 0, matCheckedAt: nil, launchedAt: Date(),
                                                                           roundInProgress: nil, courseNames: names))))
-            composite("screen-menu-setup", AnyView(MainMenuView(m: MainMenuModel(selected: 3, matCheckedAt: Date(),
+            composite("screen-menu-setup", AnyView(MainMenuView(m: MainMenuModel(selected: 4, matCheckedAt: Date(),
                                                                                 launchedAt: Date().addingTimeInterval(-600),
-                                                                                roundInProgress: "Ridge · thru 5", courseNames: names))))
+                                                                                roundInProgress: "Ridge · thru 5", courseNames: names,
+                                                                                playerName: "Player 1", playerCount: 2))))
             var round = Round(course: course)
             round.gimmeM = Units.meters(fromFeet: 2)
             let factors: [Double] = [0.97, 1.2, 0.8, 1.0, 1.08, 0.7, 1.0, 1.3, 0.95, 0.9, 1.0, 0.85]
@@ -167,7 +168,8 @@ enum SnapshotRunner {
                                                          courseName: course.name, stimpFt: 10, gimmeFt: 2, maxStrokes: round.maxStrokes,
                                                          finished: round.isFinished, holeDone: round.holeDone,
                                                          headline: round.isFinished ? "" : lastHeadline, headlineColor: .green,
-                                                         summary: RoundSummary(round: round), statsTab: stats)))
+                                                         summary: RoundSummary(round: round), statsTab: stats,
+                                                         playerName: "Player 1")))
             }
             r.load(green: round.green, id: "round-6")
             r.place(ball: round.ball, cup: round.cup, aim: round.cup)
@@ -179,10 +181,11 @@ enum SnapshotRunner {
             r.slopeGridVisible = true
             r.place(ball: round.ball, cup: round.cup, aim: round.aimPoint)
             let map = SlopeMap.make(green: round.green, ball: round.ball, cup: round.cup)
-            let hud = RoundHUDModel.make(round: round, map: map, image: SlopeMapImage.make(map),
+            var hud = RoundHUDModel.make(round: round, map: map, image: SlopeMapImage.make(map),
                                          pinPoint: r.screenPoint(of: round.cup, aspect: 16.0 / 9.0), rolling: false,
                                          lastHeadline: lastHeadline, showHeadline: !round.holeDone, status: "Ready",
                                          statusColor: .green, notice: nil, gridOn: true, soundOn: true)
+            hud.playerName = "Player 1"
             composite("screen-play", AnyView(RoundHUD(m: hud)))
             let history = round.putts.map(ShotNumbers.init(green:))
             composite("screen-numbers", AnyView(NumbersView(m: NumbersModel(history: history, title: course.name + " · hole 7"))))
@@ -193,6 +196,29 @@ enum SnapshotRunner {
             let sum = RoundSummary(round: round)
             log.append(String(format: "scripted round: %d putts, %+d, SG %+.1f, 3-putts %d", sum.strokes, round.toPar,
                               sum.strokesGained, sum.threePutts))
+
+            // Stats screen: the scripted round as a player's history (seven rounds, a stroke or two apart).
+            let me = Player(name: "Player 1"), bro = Player(name: "Player 2")
+            var rounds: [RoundRecord] = []
+            for i in 0..<7 {
+                var rec = RoundRecord(round: round, distancesM: distances, id: UUID(), playerID: me.id,
+                                      startedAt: Date().addingTimeInterval(Double(i - 7) * 86_400 * 2))
+                for (j, d) in [1, -1, 2, 0, -2, 1, -1].enumerated() where (i + j) % 3 == 0 {
+                    if let s = rec.holes[j].strokes { rec.holes[j].strokes = max(1, s + d) }
+                }
+                rounds.append(rec)
+            }
+            let records: [PuttRecord] = round.putts.map { p in
+                PuttRecord(green: p, hole: p.holeIndex + 1, green: course.green(for: course.holes[p.holeIndex]), aimOffsetM: 0)
+            }
+            let playerHistory = PlayerHistory(rounds: rounds)
+            func profile(_ putting: Bool) -> AnyView {
+                AnyView(ProfileView(m: ProfileScreenModel(players: [me, bro], highlighted: 0, currentID: me.id,
+                                                          putting: putting, filterLabel: ProfileFilter.all[0].label,
+                                                          history: playerHistory, stats: PuttStats(records: records))))
+            }
+            composite("screen-stats-progress", profile(false))
+            composite("screen-stats-putting", profile(true))
         }
 
         try? log.joined(separator: "\n").write(to: dir.appendingPathComponent("log.txt"), atomically: true, encoding: .utf8)

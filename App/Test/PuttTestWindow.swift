@@ -369,13 +369,13 @@ final class PuttTestController {
         switch Int(e.keyCode) {
         case 53:  // Esc on the TV: back to its main menu, and from the menu, close it. Else the putt test.
             if e.window === play.window {
-                if play.numbersOpen { play.numbersOpen = false } else if play.menuOpen { play.closeTV() } else { play.openMenu() }
+                if play.profileOpen { play.closeProfiles() } else if play.numbersOpen { play.numbersOpen = false } else if play.menuOpen { play.closeTV() } else { play.openMenu() }
             } else { close() }
         case 1, 116:  // S, Page Up (clicker): scorecard, then its Statistics tab
             guard play.isOpen else { return false }
             play.scorecardKey()
         case 45:  // N: shot numbers
-            guard play.isOpen, !play.menuOpen else { return false }
+            guard play.isOpen, !play.menuOpen, !play.profileOpen else { return false }
             play.numbersOpen.toggle()
         case 15, 11:  // R, B (clicker): check for the ball
             session.relearn()

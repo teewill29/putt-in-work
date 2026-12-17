@@ -15,6 +15,8 @@ struct ScorecardScreen {
     var headlineColor: Color
     var summary: RoundSummary?
     var statsTab: Bool
+    /// Whose card it is; empty = not shown.
+    var playerName = ""
     var date = Date()
 }
 
@@ -73,9 +75,11 @@ struct ScorecardView: View {
     private func header(_ k: CGFloat) -> some View {
         HStack(alignment: .center, spacing: 18 * k) {
             VStack(alignment: .leading, spacing: 4 * k) {
-                Text(s.courseName.uppercased())
+                Text(s.playerName.isEmpty ? s.courseName.uppercased()
+                     : s.playerName.uppercased() + "  ·  " + s.courseName.uppercased())
                     .font(TVFont.make(36 * k, .bold))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                 Text(subtitle)
                     .font(TVFont.make(20 * k, .semibold))
                     .opacity(0.7)

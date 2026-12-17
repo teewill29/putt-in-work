@@ -9,6 +9,9 @@ struct MainMenuModel {
     /// "Ridge · thru 5" while a round is going.
     var roundInProgress: String?
     var courseNames: [String]
+    /// Who's playing now.
+    var playerName = "Player 1"
+    var playerCount = 1
 
     var marksDone: Bool { matCheckedAt.map { $0 >= launchedAt } ?? false }
 }
@@ -26,6 +29,9 @@ struct MainMenuView: View {
     var actions: MainMenuActions?
 
     static let lime = CourseSelectView.lime
+    /// Card order matches PlayController.MenuItem.
+    static let statsIndex = 3
+    static let setupIndex = 4
 
     private struct Card {
         var title: String
@@ -54,6 +60,10 @@ struct MainMenuView: View {
             Card(title: "Read", subtitle: "Read the break, then putt it", symbol: "eye.fill",
                  colors: [Color(red: 0.45, green: 0.32, blue: 0.12), Color(red: 0.16, green: 0.10, blue: 0.03)],
                  detail: "Plays-like distance and aim"),
+            Card(title: "Stats", subtitle: "Every player's rounds and putts, and how they're trending",
+                 symbol: "chart.line.uptrend.xyaxis",
+                 colors: [Color(red: 0.38, green: 0.20, blue: 0.48), Color(red: 0.12, green: 0.05, blue: 0.17)],
+                 detail: "Playing as " + m.playerName + (m.playerCount > 1 ? " · \(m.playerCount) players" : "")),
             Card(title: "Setup", subtitle: "Camera and mat marks: check them every time you open",
                  symbol: "camera.viewfinder",
                  colors: [Color(red: 0.32, green: 0.32, blue: 0.36), Color(red: 0.08, green: 0.08, blue: 0.10)],
@@ -113,6 +123,13 @@ struct MainMenuView: View {
                 .padding(.vertical, 12 * k)
                 .background(Capsule().fill(Color.white.opacity(0.1)))
                 .tvTap(actions?.exit)
+            Label(m.playerName, systemImage: "person.fill")
+                .font(TVFont.make(22 * k, .semibold))
+                .lineLimit(1)
+                .padding(.horizontal, 22 * k)
+                .padding(.vertical, 12 * k)
+                .background(Capsule().fill(Color.white.opacity(0.1)))
+                .tvTap(pick(MainMenuView.statsIndex))
             Spacer()
             Wordmark(k: k)
             Spacer()
@@ -122,7 +139,7 @@ struct MainMenuView: View {
                 .padding(.horizontal, 22 * k)
                 .padding(.vertical, 12 * k)
                 .background(Capsule().fill(Color.white.opacity(0.1)))
-                .tvTap(pick(3))
+                .tvTap(pick(MainMenuView.setupIndex))
         }
         .padding(.horizontal, 40 * k)
         .padding(.top, 30 * k)
@@ -130,7 +147,7 @@ struct MainMenuView: View {
 
     private func card(_ c: Card, index: Int, _ k: CGFloat) -> some View {
         let selected: Bool = index == m.selected
-        let warn: Bool = index == 3 && !m.marksDone
+        let warn: Bool = index == Self.setupIndex && !m.marksDone
         return VStack(alignment: .leading, spacing: 0) {
             ZStack {
                 LinearGradient(colors: c.colors, startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -156,7 +173,7 @@ struct MainMenuView: View {
                 Text(c.title.uppercased()).font(TVFont.make(38 * k, .heavy))
                 Text(c.detail)
                     .font(TVFont.make(19 * k, .semibold))
-                    .foregroundColor(warn ? Color(red: 1, green: 0.7, blue: 0.3) : (index == 3 ? Self.lime : .white.opacity(0.75)))
+                    .foregroundColor(warn ? Color(red: 1, green: 0.7, blue: 0.3) : (index == Self.setupIndex ? Self.lime : .white.opacity(0.75)))
                     .lineLimit(2)
             }
             .padding(22 * k)

@@ -79,8 +79,28 @@ final class PlayController: ObservableObject {
 
     // MARK: TV screens (owner's design references, docs/DESIGN.md)
 
-    /// Main menu: Play, Practice, Read, Setup.
-    @Published private(set) var menuOpen = false
+    // MARK: Players (owner, Dec 17 2026: him and his brother, each with his own saved history)
+
+    @Published var roster: PlayerRoster
+    /// What went wrong saving players or rounds, for the Mac panel.
+    @Published var playerNote: String?
+    /// Stats screen (main menu → Stats): players down the left, their progress and putting.
+    @Published var profileOpen = false
+    /// Player highlighted on the stats screen.
+    @Published var profileIndex = 0
+    /// Putting tab (by distance) rather than Progress (rounds).
+    @Published var profilePutting = false
+    /// Index into `ProfileFilter.all` (period and rounds or practice).
+    @Published var profileFilter = 0
+    /// Rounds and putts read from disk for the stats screen, per player.
+    @Published var profileData: [UUID: PlayerData] = [:]
+    /// The round being played, as it's saved for its player.
+    var roundRecordID = UUID()
+    var roundStartedAt = Date()
+    var roundPlayerID: UUID?
+
+    /// Main menu: Play, Practice, Read, Stats, Setup.
+    @Published var menuOpen = false
     @Published private(set) var menuIndex = 0
     /// The scorecard pops up after every hole; also opened from the toolbar or with S.
     @Published var scorecardOpen = false
@@ -124,7 +144,7 @@ final class PlayController: ObservableObject {
     private var renderer: GreenRenderer?
     private(set) var window: NSWindow?
     private var resetPending = false
-    private var store = SessionStore()
+    var store: SessionStore
 
     init() {
         let d = UserDefaults.standard
@@ -138,6 +158,9 @@ final class PlayController: ObservableObject {
         gridVisible = !d.bool(forKey: "play.gridHidden")
         if d.object(forKey: "round.gimmeFt") != nil { gimmeFt = min(10, max(0, d.double(forKey: "round.gimmeFt"))) }
         courseIndex = min(max(0, d.integer(forKey: "round.course")), Self.courses.count)
+        let roster = PlayerStore.loadRoster()
+        self.roster = roster
+        store = SessionStore(folder: PlayerStore.sessions(roster.currentID))
     }
 
     // MARK: Window
@@ -240,7 +263,7 @@ final class PlayController: ObservableObject {
     }
 
     func shot(_ report: ShotReport) {
-        guard isOpen, !menuOpen, let rend = renderer, preparing == nil else { return }
+        guard isOpen, !menuOpen, !profileOpen, let rend = renderer, preparing == nil else { return }
         numbersOpen = false
         guard let m = report.measurement else {
             rejection = report.rejection ?? "Re-hit: that putt couldn't be read."
@@ -264,6 +287,7 @@ final class PlayController: ObservableObject {
             let hole = r.holeIndex + 1
             guard let p = r.play(m) else { return }
             round = r
+            saveRoundRecord(r)
             let headline = greenResultText(p)
             rolling = true
             resetPending = true
@@ -326,6 +350,7 @@ final class PlayController: ObservableObject {
     func skip() {
         guard !rolling, preparing == nil else { return }
         if menuOpen { pickMenu(menuIndex); return }
+        if profileOpen { profileChoose(); return }
         if numbersOpen { numbersOpen = false; return }
         if modeChoice == .read {
             if readPutt == nil || readAnswer != nil { nextReadPutt() } else { revealRead() }
@@ -353,6 +378,7 @@ final class PlayController: ObservableObject {
 
     func changeTarget(byFt d: Double) {
         if menuOpen { return }
+        if profileOpen { profileMove(by: d > 0 ? -1 : 1); return }
         if selecting {
             // ↑/↓ on course select: the next or previous course (the last entry is a new random one).
             let n = Self.courses.count + 1
@@ -391,6 +417,7 @@ final class PlayController: ObservableObject {
             menuIndex = (menuIndex + (left ? MenuItem.allCases.count - 1 : 1)) % MenuItem.allCases.count
             return
         }
+        if profileOpen { profileNextFilter(back: left); return }
         if selecting {
             let n = selectedCourse?.holes.count ?? 18
             previewHole = (previewHole + (left ? n - 1 : 1)) % n
@@ -436,15 +463,37 @@ final class PlayController: ObservableObject {
         lastGreenPutt = nil
         rejection = nil
         climbCleared = nil
-        store = SessionStore()
+        store = SessionStore(folder: PlayerStore.sessions(roster.currentID))
         quiz = ReadQuiz()
         if modeChoice.isRound { startRound() } else if modeChoice == .read { nextReadPutt() } else { showCurrent() }
     }
 
-    func openSessionsFolder() { SessionStore.openFolder() }
+    func openSessionsFolder() { store.openFolder() }
+
+    /// A different player: his own session files, and nothing carried over from the last one
+    /// (the round in progress was saved for its player before this).
+    func newPlayerSession() {
+        drill.clearSession()
+        stats = nil
+        lastPutt = nil
+        lastGreenPutt = nil
+        lastGreenHeadline = ""
+        rejection = nil
+        climbCleared = nil
+        round = nil
+        roundPlayerID = nil
+        summary = nil
+        scorecardOpen = false
+        statsTab = false
+        readPutt = nil
+        readAnswer = nil
+        store = SessionStore(folder: PlayerStore.sessions(roster.currentID))
+        quiz = ReadQuiz()
+    }
 
     private func applyMode() {
         menuOpen = false
+        profileOpen = false
         numbersOpen = false
         climbCleared = nil
         rejection = nil
@@ -568,6 +617,9 @@ final class PlayController: ObservableObject {
             self.selectMarkers = nil
             self.holeDistancesM = distances
             self.round = r
+            self.roundRecordID = UUID()
+            self.roundStartedAt = Date()
+            self.roundPlayerID = self.roster.currentID
             self.showCurrent()
         }
     }
@@ -586,6 +638,7 @@ final class PlayController: ObservableObject {
             let r = await Task.detached(priority: .userInitiated) { var r = r0; r.nextHole(); return r }.value
             guard let self else { return }
             self.round = r
+            if !r0.holeDone { self.saveRoundRecord(r) }  // picked up: the hole is scored now
             self.preparing = nil
             self.showCurrent()
         }
@@ -666,12 +719,12 @@ final class PlayController: ObservableObject {
 
     // MARK: Scene
 
-    private func showCurrent() {
+    func showCurrent() {
         resetPending = false
         guard let rend = renderer else { holeTargetM = drill.currentTargetM; return }
         pinPoint = nil
-        if menuOpen {
-            // Behind the menu: the first hole of the first course from the air.
+        if menuOpen || profileOpen {
+            // Behind the menu and the stats screen: the first hole of the first course from the air.
             rend.zoneRadiusM = nil
             if let c = savedCourses?.first, let h = c.holes.first {
                 let g = c.green(for: h)
@@ -747,13 +800,14 @@ final class PlayController: ObservableObject {
     // MARK: Main menu, scorecard, numbers (owner's references)
 
     enum MenuItem: Int, CaseIterable, Identifiable {
-        case play, practice, read, setup
+        case play, practice, read, stats, setup
         var id: Int { rawValue }
     }
 
     func openMenu() {
         guard !rolling else { return }
         menuOpen = true
+        profileOpen = false
         scorecardOpen = false
         numbersOpen = false
         matCheckedAt = setupStatus?() ?? matCheckedAt
@@ -770,6 +824,8 @@ final class PlayController: ObservableObject {
         }
         menuOpen = false
         switch item {
+        case .stats:
+            openProfiles()
         case .play:
             if modeChoice != .round { modeChoice = .round } else if round == nil || round?.isFinished == true { enterCourseSelect() } else { showCurrent() }
         case .practice:
@@ -783,6 +839,7 @@ final class PlayController: ObservableObject {
 
     /// S / Page Up / the toolbar: the scorecard, then its Statistics tab.
     func scorecardKey() {
+        if profileOpen { profilePutting.toggle(); return }
         guard modeChoice.isRound, round != nil, !menuOpen else { return }
         if !scorecardOpen { scorecardOpen = true; statsTab = false } else { statsTab.toggle() }
     }

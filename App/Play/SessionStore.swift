@@ -3,17 +3,18 @@ import Foundation
 import PuttCore
 
 /// Saves every putt played on the TV (SPEC.md Phase 2: session saving and CSV export).
-/// One JSON file and one CSV per session, rewritten after each putt, in
-/// Application Support/…/Sessions.
+/// One JSON file and one CSV per session, rewritten after each putt, in the player's Sessions
+/// folder (`PlayerStore.sessions`).
 @MainActor
 final class SessionStore {
-    static var folder: URL { CalibrationStore.directory.appendingPathComponent("Sessions", isDirectory: true) }
+    let folder: URL
 
     private(set) var records: [PuttRecord] = []
     private let baseName: String
     private(set) var lastError: String?
 
-    init(start: Date = Date()) {
+    init(folder: URL, start: Date = Date()) {
+        self.folder = folder
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd HH.mm.ss"
         baseName = f.string(from: start)
@@ -26,12 +27,12 @@ final class SessionStore {
 
     private func write() {
         do {
-            try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let enc = JSONEncoder()
             enc.outputFormatting = [.prettyPrinted, .sortedKeys]
             enc.dateEncodingStrategy = .iso8601
-            try enc.encode(records).write(to: Self.folder.appendingPathComponent(baseName + ".json"), options: .atomic)
-            try PuttRecord.csv(records).write(to: Self.folder.appendingPathComponent(baseName + ".csv"), atomically: true,
+            try enc.encode(records).write(to: folder.appendingPathComponent(baseName + ".json"), options: .atomic)
+            try PuttRecord.csv(records).write(to: folder.appendingPathComponent(baseName + ".csv"), atomically: true,
                                               encoding: .utf8)
             lastError = nil
         } catch {
@@ -52,11 +53,11 @@ final class SessionStore {
     func addRead(_ a: ReadQuiz.Answer, label: String) {
         reads.append(ReadEntry(date: Date(), putt: label, answer: a))
         do {
-            try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let enc = JSONEncoder()
             enc.outputFormatting = [.prettyPrinted, .sortedKeys]
             enc.dateEncodingStrategy = .iso8601
-            try enc.encode(reads).write(to: Self.folder.appendingPathComponent(baseName + " reads.json"), options: .atomic)
+            try enc.encode(reads).write(to: folder.appendingPathComponent(baseName + " reads.json"), options: .atomic)
             let iso = ISO8601DateFormatter()
             func ft(_ m: Double?) -> String { m.map { String(format: "%.2f", Units.feet(fromMeters: $0)) } ?? "" }
             func inch(_ m: Double?) -> String { m.map { String(format: "%.1f", Units.inches(fromMeters: $0)) } ?? "" }
@@ -68,7 +69,7 @@ final class SessionStore {
                               inch(x.rightAimM), inch(x.aimM), inch(x.aimErrorM), ft(x.strokeFeelM), ft(x.strokeErrorM),
                               x.holed.map { $0 ? "1" : "0" } ?? ""].joined(separator: ","))
             }
-            try (lines.joined(separator: "\n") + "\n").write(to: Self.folder.appendingPathComponent(baseName + " reads.csv"),
+            try (lines.joined(separator: "\n") + "\n").write(to: folder.appendingPathComponent(baseName + " reads.csv"),
                                                             atomically: true, encoding: .utf8)
             lastError = nil
         } catch {
@@ -79,18 +80,18 @@ final class SessionStore {
     /// The round's summary (strokes gained, 3-putts, make % by distance) next to its putts.
     func saveSummary(_ summary: RoundSummary, course: String) {
         do {
-            try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let enc = JSONEncoder()
             enc.outputFormatting = [.prettyPrinted, .sortedKeys]
             let safe = course.replacingOccurrences(of: "/", with: "-")
-            try enc.encode(summary).write(to: Self.folder.appendingPathComponent(baseName + " round " + safe + ".json"),
+            try enc.encode(summary).write(to: folder.appendingPathComponent(baseName + " round " + safe + ".json"),
                                           options: .atomic)
         } catch {
             lastError = "Couldn't save the round summary: \(error.localizedDescription)"
         }
     }
 
-    static func openFolder() {
+    func openFolder() {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         NSWorkspace.shared.open(folder)
     }
