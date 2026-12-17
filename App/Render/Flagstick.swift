@@ -1,15 +1,16 @@
 import AppKit
 import SceneKit
 
-/// The flagstick (owner's reference photo, build 70): a varnished wooden stick with brass
+/// The flagstick (owner's reference photo, builds 70–72): a varnished wooden stick with brass
 /// ferrules and a black tip into the cup, and a two-tier pennant, yellow over black, that
-/// flutters in a breeze. The wind only moves the flag: on a putting green it does nothing
+/// flutters in a breeze. Build 72 dresses it in the photo itself: the pennant cut out of it
+/// (crest painted out) as the cloth, and its wood grain wrapped round the shaft. The wind only moves the flag: on a putting green it does nothing
 /// measurable to the ball, so the physics ignores it.
 @MainActor
 enum Flagstick {
     static let heightM = 2.13
     static let flagWidthM = 0.5
-    static let flagHeightM = 0.46
+    static let flagHeightM = 0.52
 
     /// `root` goes on the cup; turn `wind` about y to set which way the flag blows.
     static func build() -> (root: SCNNode, wind: SCNNode) {
@@ -28,7 +29,13 @@ enum Flagstick {
             cyl.radialSegmentCount = 16
             let m = SCNMaterial()
             m.lightingModel = .physicallyBased
-            m.diffuse.contents = p.color
+            if p.metal == 0, p.radius == r, let wood = Scenery.photo("flag-wood") {
+                m.diffuse.contents = wood
+                m.diffuse.wrapT = .repeat
+                m.diffuse.contentsTransform = SCNMatrix4MakeScale(1, CGFloat((p.to - p.from) / 1.1), 1)
+            } else {
+                m.diffuse.contents = p.color
+            }
             m.roughness.contents = NSNumber(value: p.rough)
             m.metalness.contents = NSNumber(value: p.metal)
             cyl.materials = [m]
@@ -45,7 +52,7 @@ enum Flagstick {
         plane.heightSegmentCount = 10
         let m = SCNMaterial()
         m.lightingModel = .lambert
-        let tex = pennant()
+        let tex: NSImage = Scenery.photo("flag-pennant", ext: "png") ?? pennant()
         m.diffuse.contents = tex
         // A little self-light so the shaded side never goes black on the TV (build 38).
         m.emission.contents = tex
