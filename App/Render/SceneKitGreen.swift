@@ -6,7 +6,7 @@ import SceneKit
 import simd
 
 /// The green in SceneKit, aiming at realism (SPEC.md Phase 2 decisions): height-mapped turf with
-/// a grass texture, mowing stripes, collar and rough, physically based lighting with soft sun
+/// a grass texture, collar and rough, physically based lighting with soft sun
 /// shadows, a dimpled ball, cup with liner, flagstick, a tree line on the horizon. Optional
 /// slope grid with dashes flowing downhill. Camera behind the ball looking at the hole.
 @MainActor

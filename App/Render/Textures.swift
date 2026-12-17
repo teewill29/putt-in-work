@@ -242,7 +242,7 @@ enum Textures {
         return NSImage(cgImage: ctx.makeImage()!, size: NSSize(width: w, height: h))
     }
 
-    /// Mowing stripes, collar and rough as a tint over the terrain's extent (multiply).
+    /// Collar and rough as a tint over the terrain's extent (multiply); a faint mottle on the green.
     /// Green frame `lo`…`hi` maps to the whole image; image row 0 is `hi.y` (texture v = 0 at the top).
     static func overlay(for green: Green, lo: Vec2, hi: Vec2, stripeAngleRad: Double, pixelsPerM: Double = 48,
                         realistic: Bool = false, realTurf: Bool = false) -> NSImage {
@@ -268,23 +268,27 @@ enum Textures {
             c.setLineWidth(CGFloat(1.8 * pixelsPerM))
             c.addPath(path)
             c.strokePath()
-            // Green: base, then stripes clipped to it.
+            // Green: no mowing stripes (owner: greens don't have them, fairways do). Just a
+            // faint, broad mottle so the turf's tiling doesn't show, clipped to the green.
             c.setFillColor(NSColor(white: 1, alpha: 1).cgColor)
             c.addPath(path)
             c.fillPath()
             c.saveGState()
             c.addPath(path)
             c.clip()
-            let stripe = 1.3 * pixelsPerM
-            let center = pt(Vec2((lo.x + hi.x) / 2, (lo.y + hi.y) / 2))
-            c.translateBy(x: center.x, y: center.y)
-            c.rotate(by: CGFloat(stripeAngleRad))
-            let span = CGFloat(Double(max(w, h)) * 1.5)
-            c.setFillColor(NSColor(calibratedRed: 0.86, green: 0.90, blue: 0.84, alpha: 1).cgColor)
-            var k = -Int(span / CGFloat(stripe)) - 1
-            while CGFloat(k) * CGFloat(stripe) < span {
-                if k % 2 == 0 { c.fill(CGRect(x: CGFloat(k) * CGFloat(stripe), y: -span, width: CGFloat(stripe), height: 2 * span)) }
-                k += 1
+            var rng = SplitMix64(seed: (green.seed ?? 5) &+ UInt64(stripeAngleRad * 1000))
+            func rnd() -> CGFloat { CGFloat(rng.next() % 10_000) / 10_000 }
+            let space = CGColorSpace(name: CGColorSpace.sRGB)!
+            for _ in 0..<Int(Double(w * h) / (pixelsPerM * pixelsPerM) / 6) + 8 {
+                let cx = rnd() * CGFloat(w), cy = rnd() * CGFloat(h)
+                let r = CGFloat(pixelsPerM) * (1.5 + 3 * rnd())
+                let shade = 0.93 + 0.05 * rnd()
+                let tint = NSColor(calibratedRed: shade, green: min(1, shade + 0.02), blue: shade, alpha: 0.5).cgColor
+                let clear = NSColor(calibratedRed: shade, green: shade, blue: shade, alpha: 0).cgColor
+                if let gr = CGGradient(colorsSpace: space, colors: [tint, clear] as CFArray, locations: [0, 1]) {
+                    c.drawRadialGradient(gr, startCenter: CGPoint(x: cx, y: cy), startRadius: 0,
+                                         endCenter: CGPoint(x: cx, y: cy), endRadius: r, options: [])
+                }
             }
             c.restoreGState()
             // A thin cut line where green meets collar.
