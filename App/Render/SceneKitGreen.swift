@@ -494,10 +494,24 @@ final class SceneKitGreen: GreenRenderer {
         }
         flowing = true
         updateRenderLoop()
-        ball.runAction(.sequence(actions)) { [weak self] in
-            Task { @MainActor in
-                guard let self else { return }
-                self.flowing = false
+        // The completion runs once: from the action, or from a watchdog if the action never
+        // reports back (build 79: a Sundown hole once sat done and never moved on).
+        var finished = false
+        let finish: @MainActor () -> Void = { [weak self] in
+            guard !finished else { return }
+            finished = true
+            guard let self else { done(); return }
+            self.ball.removeAllActions()
+            // Where the roll ends (the watchdog may cut it short).
+            if let p = positions.last, let h = heights.last {
+                self.ball.position = SCNVector3(CGFloat(-p.y), CGFloat(h), CGFloat(-p.x))
+            }
+            if roll.outcome == .holed { self.ball.isHidden = true }
+            if last.timeSec > followDelaySec {
+                cam.position = SCNVector3(camStart.x + CGFloat(finalFollow.x), camStart.y + CGFloat(finalFollow.y),
+                                          camStart.z + CGFloat(finalFollow.z))
+            }
+            self.flowing = false
                 // Markers over the picture use the camera where the follow left it.
                 self.overviewEye = eyeStart + finalFollow
                 self.overviewTarget = targetStart + finalFollow
@@ -508,7 +522,11 @@ final class SceneKitGreen: GreenRenderer {
                 self.updateRenderLoop()
                 self.scnView.setNeedsDisplay(self.scnView.bounds)
                 done()
-            }
+        }
+        ball.runAction(.sequence(actions)) { Task { @MainActor in finish() } }
+        let limit = last.timeSec + (roll.outcome == .holed ? 0.2 : 0) + 1.5
+        DispatchQueue.main.asyncAfter(deadline: .now() + limit) {
+            Task { @MainActor in finish() }
         }
     }
 

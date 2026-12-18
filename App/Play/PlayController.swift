@@ -158,6 +158,7 @@ final class PlayController: ObservableObject {
     private(set) var window: NSWindow?
     var resetPending = false
     var store: SessionStore
+    private var heartbeat: Timer?
 
     init() {
         let d = UserDefaults.standard
@@ -220,6 +221,11 @@ final class PlayController: ObservableObject {
         window = w
         isOpen = true
         SoundBoard.shared.start()
+        heartbeat?.invalidate()
+        heartbeat = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tick() }
+        }
+        tvLog("TV opened")
         openMenu()
     }
 
@@ -252,6 +258,8 @@ final class PlayController: ObservableObject {
     }
 
     func closeTV() {
+        heartbeat?.invalidate()
+        heartbeat = nil
         window?.orderOut(nil)
         window?.close()
         window = nil
@@ -267,13 +275,19 @@ final class PlayController: ObservableObject {
     func trackerStateChanged(_ s: BallTracker.State) {
         let was = trackerState
         trackerState = s
+        if was != s { tvLog("tracker \(was?.rawValue ?? "none") -> \(s.rawValue)") }
         if s == .ready, was != .ready { rejection = nil }
         // A new ball down after a putt: next hole, or the next putt from where the last one stopped.
         if s == .ready, was != .ready { nextPuttIfPending() }
     }
 
     private func nextPuttIfPending() {
-        guard resetPending, !rolling, preparing == nil, trackerState == .ready else { return }
+        guard resetPending, !rolling, preparing == nil, trackerState == .ready else {
+            if round?.holeDone == true {
+                tvLog("next hole waits: pending \(resetPending) rolling \(rolling) preparing \(preparing ?? "-") tracker \(trackerState?.rawValue ?? "none")")
+            }
+            return
+        }
         if game != nil { showCurrent(); return }
         if let r = round, modeChoice.isRound, r.holeDone {
             if !r.isFinished { nextRoundHole() }
@@ -312,6 +326,7 @@ final class PlayController: ObservableObject {
             let green = r.green
             let hole = r.holeIndex + 1
             guard let p = r.play(m) else { return }
+            tvLog("putt on hole \(hole): \(p.roll.outcome) · hole done \(r.holeDone)")
             round = r
             saveRoundRecord(r)
             let headline = greenResultText(p)
@@ -329,6 +344,7 @@ final class PlayController: ObservableObject {
             rend.play(p.roll) { [weak self] in
                 guard let self else { return }
                 self.rolling = false
+                self.tvLog("roll finished")
                 self.lastGreenPutt = p
                 self.lastGreenHeadline = headline
                 if self.round?.holeDone == true {
@@ -737,6 +753,7 @@ final class PlayController: ObservableObject {
         }
         statsTab = false
         preparing = "Next green…"
+        tvLog("next green: hole \(r0.holeIndex + 2)")
         Task { [weak self] in
             let r = await Task.detached(priority: .userInitiated) { var r = r0; r.nextHole(); return r }.value
             guard let self else { return }
@@ -909,6 +926,36 @@ final class PlayController: ObservableObject {
     var viewAspect: Double {
         let size = renderer?.view.bounds.size ?? .zero
         return size.height > 0 ? Double(size.width / size.height) : 16.0 / 9.0
+    }
+
+    // MARK: Keeping the round moving, and a log to debug it (build 80)
+
+    /// Once a second while the TV is up: a finished hole moves on once a ball is ready, even if
+    /// the moment the ball was found was missed (owner, build 79: Sundown hole 2 sat on "Put a
+    /// ball down for the next hole" with a ball down).
+    private func tick() {
+        guard isOpen, resetPending, !rolling, preparing == nil, trackerState == .ready, quitConfirm == nil,
+              playerEdit == nil, !menuOpen, !profileOpen, !selecting, game == nil, modeChoice.isRound,
+              let r = round, r.holeDone, !r.isFinished else { return }
+        tvLog("tick: hole \(r.holeIndex + 1) done and a ball is ready: next hole")
+        nextPuttIfPending()
+    }
+
+    /// What the TV did and why, appended to Shots/tv-log.txt (send it back with the shot bundles).
+    func tvLog(_ line: String) {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let text = f.string(from: Date()) + " " + line + "\n"
+        let dir = PuttTestSession.shotsFolder
+        let url = dir.appendingPathComponent("tv-log.txt")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        if let h = try? FileHandle(forWritingTo: url) {
+            h.seekToEndOfFile()
+            h.write(Data(text.utf8))
+            try? h.close()
+        } else {
+            try? Data(text.utf8).write(to: url)
+        }
     }
 
     // MARK: Quit (owner, build 79): leave a round or game without finishing; nothing is saved
