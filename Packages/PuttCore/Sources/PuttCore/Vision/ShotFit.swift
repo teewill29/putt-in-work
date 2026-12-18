@@ -110,8 +110,9 @@ public enum ShotFit {
     /// Roll speed ÷ the skid parabola's speed at the address, on the owner's putts where both were
     /// seen: 0.65–0.72, mean 0.69 over 24 putts of 2.3–3.6 m/s (builds 30–59), a little under the
     /// 5/7 a ball launched without spin would give (the putter's loft adds a touch of backspin).
-    /// Used when the ball skidded the whole time it was in view.
-    public static let observedRollFraction = 0.69
+    /// Builds 52–80, 52 putts: mean 0.700. Used when the ball skidded the whole time it was in
+    /// view, and for short tracks.
+    public static let observedRollFraction = 0.70
 
     public static func fit(points raw: [BallObservation], address: Vec2?) -> Result<ShotMeasurement, PuttError> {
         let pts = raw.sorted { $0.timestampSec < $1.timestampSec }
@@ -192,6 +193,26 @@ public enum ShotFit {
         }
         let alongRms = (zip(ts, ss).map { t, s -> Double in let e = s - fit.position(t); return e * e }
             .reduce(0, +) / Double(ts.count)).squareRoot()
+
+        // Too few points, or too short a stretch, to fit the skid and the roll (the ball was lost
+        // a few frames after impact), or a fitted skid no ball does: fit the shape every putt on
+        // the owner's mat follows, skid then roll, with its decelerations held near the measured
+        // ones. Before build 81 these points were fitted with a straight line whose mean speed,
+        // a skid speed, was taken as the roll: launch speed showed 30 % high and the putt rolled
+        // 1.6–1.8× too far (build 80 shots 1, 5 and 6, lost where the ball crossed the 3 and 4 ft
+        // marks).
+        if fit.isLinear || fit.a1 > maxSkidDecelMps2 {
+            // The last sightings before the ball is lost are often part covered (that's why it was
+            // lost): their centers lag. Drop up to three from the end until the rest fit.
+            var n = use.count
+            var result = shortTrack(use: use, ts: ts, ss: ss, t0: t0, address: address, u: u, lineRms: lineRms, span: span)
+            while case .failure = result, n > minPoints, use.count - n < 3, ts[n - 2] >= minSpanSec {
+                n -= 1
+                result = shortTrack(use: Array(use.prefix(n)), ts: Array(ts.prefix(n)), ss: Array(ss.prefix(n)), t0: t0,
+                                    address: address, u: u, lineRms: lineRms, span: ts[n - 1])
+            }
+            return result
+        }
 
         // 3. Speed at impact: when the fitted roll was at the address. Before the first point the
         //    ball was still skidding, so extrapolate back with the first phase's deceleration.
@@ -292,6 +313,95 @@ public enum ShotFit {
                                         lineRmsM: lineRms, alongRmsM: alongRms,
                                         skidDecelMps2: skidDecel, skidSec: skidSec, rollSpeedMps: rollSpeed,
                                         extrapolatedSpeedMps: extrapolated, rollEquivalentSpeedMps: rollEquivalent))
+    }
+
+    /// The fastest skid a ball shows on a putting surface: sliding friction about 0.3 g on the
+    /// owner's mat (measured 1.1–5.8 m/s²). A fitted skid harder than this is centroid error
+    /// at the end of a short track (build 80 shot 7: 8.9 m/s² over the last two points, where
+    /// the ball crossed the printed 3 ft mark).
+    public static let maxSkidDecelMps2 = 7.0
+    /// Skid deceleration a short track is held near: the median of the 52 putts tracked long
+    /// enough to fit it in builds 52–80 (quartiles 3.47 and 3.87 m/s²).
+    public static let shortTrackSkidDecelMps2 = 3.65
+    /// How far it may stray (1 σ).
+    static let skidDecelSigmaMps2 = 0.5
+    /// Point scatter along the line assumed when weighing the points against that prior.
+    static let alongSigmaM = 0.0015
+
+    /// A short track: skid at a deceleration near `shortTrackSkidDecelMps2` from the address until
+    /// the ball has slowed to `observedRollFraction` of its skid speed, then roll at
+    /// `nominalDecelMps2`. Fitted: impact time, skid speed at the address and skid deceleration
+    /// (held to the nominal by a prior, since 0.1 s of points can't pin it alone).
+    static func shortTrack(use: [BallObservation], ts: [Double], ss: [Double], t0: Double, address: Vec2?,
+                           u: Vec2, lineRms: Double, span: Double) -> Result<ShotMeasurement, PuttError> {
+        guard let lin = AlongFit.linear(ts, ss), lin.v0 > 0.05 else {
+            return .failure(PuttError("Re-hit: the ball didn't move toward the target."))
+        }
+        let fr = observedRollFraction, aRoll = nominalDecelMps2
+        func model(_ tau: Double, _ vS: Double, _ aS: Double) -> Double {
+            guard tau > 0 else { return vS * tau }
+            let vR = fr * vS, tc = (vS - vR) / aS
+            if tau < tc { return vS * tau - aS * tau * tau / 2 }
+            let sc = (vS * vS - vR * vR) / (2 * aS), r = min(tau - tc, vR / aRoll)
+            return sc + vR * r - aRoll * r * r / 2
+        }
+        // Parameters: impact time (relative to the first point), skid speed, skid deceleration;
+        // without an address, the start offset in place of the impact time (impact at the first point).
+        var p = [address != nil ? -lin.s0 / lin.v0 : lin.s0, lin.v0 * 1.05, shortTrackSkidDecelMps2]
+        func residuals(_ p: [Double]) -> [Double] {
+            var r = zip(ts, ss).map { t, s -> Double in
+                let m = address != nil ? model(t - p[0], p[1], p[2]) : p[0] + model(t, p[1], p[2])
+                return (s - m) / alongSigmaM
+            }
+            r.append((p[2] - shortTrackSkidDecelMps2) / skidDecelSigmaMps2)
+            return r
+        }
+        for _ in 0..<30 {
+            let r0 = residuals(p)
+            var jac: [[Double]] = []
+            for k in 0..<3 {
+                var q = p
+                let h = k == 0 ? 1e-5 : 1e-4
+                q[k] += h
+                jac.append(zip(residuals(q), r0).map { ($0 - $1) / h })
+            }
+            // Normal equations JᵀJ δ = −Jᵀr.
+            var a = [Double](repeating: 0, count: 9), b = [Double](repeating: 0, count: 3)
+            for i in r0.indices {
+                for j in 0..<3 {
+                    b[j] -= jac[j][i] * r0[i]
+                    for k in 0..<3 { a[j * 3 + k] += jac[j][i] * jac[k][i] }
+                }
+            }
+            guard let d = solve(a, b, 3) else { break }
+            p = zip(p, d).map(+)
+            p[1] = max(p[1], 0.05)
+            p[2] = min(max(p[2], 0.5), maxSkidDecelMps2)
+            if address != nil { p[0] = min(max(p[0], -0.5), 0.05) }
+            if abs(d[1]) < 1e-7 { break }
+        }
+        let vS = p[1], aS = p[2], vR = fr * vS
+        let tImpact = address != nil ? p[0] : 0
+        let alongRms = (zip(ts, ss).map { t, s -> Double in
+            let e = s - (address != nil ? model(t - p[0], vS, aS) : p[0] + model(t, vS, aS))
+            return e * e
+        }.reduce(0, +) / Double(ts.count)).squareRoot()
+        let speed = vR / rollFraction
+        guard speed > 0.05 else { return .failure(PuttError("Re-hit: the ball didn't move toward the target.")) }
+        guard u.x > 0 else { return .failure(PuttError("Re-hit: the ball rolled the wrong way along the mat.")) }
+        guard lineRms <= maxLineRmsM else {
+            return .failure(PuttError(String(format: "Re-hit: the ball's track wasn't straight (%.1f mm scatter).", lineRms * 1000)))
+        }
+        guard alongRms <= maxAlongRmsM else {
+            return .failure(PuttError(String(format: "Re-hit: the ball's timing was uneven (%.1f mm scatter).", alongRms * 1000)))
+        }
+        // Rolling from s_c = (v_S² − v_R²)/(2·a_S) at v_R: v_eq² = v_R² + a_roll·(v_S² − v_R²)/a_S.
+        let rollEquivalent = (vR * vR + aRoll * (vS * vS - vR * vR) / aS).squareRoot()
+        return .success(ShotMeasurement(speedMps: speed, directionRad: atan2(u.y, u.x), impactTimeSec: t0 + tImpact,
+                                        decelMps2: nil, pointCount: use.count, spanSec: span,
+                                        lineRmsM: lineRms, alongRmsM: alongRms,
+                                        skidDecelMps2: aS, skidSec: (vS - vR) / aS, rollSpeedMps: vR,
+                                        extrapolatedSpeedMps: vS, rollEquivalentSpeedMps: rollEquivalent))
     }
 
     /// Distance along the line against time: a skid at `a1` until `skidSec`, then a roll at `a2`

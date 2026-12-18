@@ -39,7 +39,7 @@ final class BallTrackerTests: XCTestCase {
 
     func putt(speed: Double, dirDeg: Double, fps: Double, exposure: Double, seed: UInt64 = 1,
               putter: Bool = true, ballAtStart: Bool = true, skidDecel: Double? = nil, rollDecel: Double = 0.6,
-              rollFraction: Double? = nil) throws -> (Run, FixtureTruth) {
+              rollFraction: Double? = nil, hiddenX: ClosedRange<Double>? = nil) throws -> (Run, FixtureTruth) {
         let cam = Self.camera()
         let mat = try Self.matCalibration(cam)
         let tracker = try XCTUnwrap(BallTracker(mat: mat, lens: Self.lens))
@@ -63,8 +63,16 @@ final class BallTrackerTests: XCTestCase {
         let renderer = FixtureRenderer(spec: spec)
         var run = Run(report: nil, readyAt: nil, events: [])
         let ts = renderer.timestamps()
+        let truthFrames = renderer.truth().frames
         for i in 0..<spec.frameCount {
             var frame = renderer.render(index: i, timestampSec: ts[i])
+            if let h = hiddenX, h.contains(truthFrames[i].ballX) {
+                // Something over the ball (a hand, a shadow): the frame shows no ball.
+                var s2 = spec
+                s2.ball.addressX = 5
+                s2.putter = nil
+                frame = FixtureRenderer(spec: s2).render(index: i, timestampSec: ts[i])
+            }
             if !ballAtStart && ts[i] < 0.6 {
                 // Empty mat first: render with the ball far away.
                 var s2 = spec
@@ -215,6 +223,20 @@ final class BallTrackerTests: XCTestCase {
         try check("skid, 30 fps, 1.3 m/s, 1/60 s", speed: 1.3, dirDeg: 0, fps: 30, exposure: 1.0 / 60, skidDecel: 3, rollDecel: 0.25)
         try check("skid, topspin (rolls at 0.8), 60 fps, 1.0 m/s", speed: 1.0, dirDeg: 0, fps: 60, exposure: 1.0 / 120,
                   skidDecel: 1.5, rollDecel: 0.25, rollFraction: 0.8)
+    }
+
+    /// Build 80: putts were lost for good where the ball crossed the printed 3 ft mark, a few
+    /// frames after impact. A ball hidden for up to 0.2 s is picked up again past the gap.
+    func testBallHiddenForAFewFramesIsPickedUpAgain() throws {
+        let (run, truth) = try putt(speed: 2.4, dirDeg: 0.5, fps: 60, exposure: 1.0 / 250, skidDecel: 3.6, rollDecel: 0.25,
+                                    hiddenX: 0.28...0.55)
+        let r = try XCTUnwrap(run.report, "\(run.events)")
+        let m = try XCTUnwrap(r.measurement, r.rejection ?? "")
+        let addrX = try XCTUnwrap(r.address).mat.x
+        XCTAssertGreaterThan((r.points.map(\.mat.x).max() ?? 0) - addrX, 0.6, "track ended at the gap")
+        let err = (m.speedMps - truth.launchSpeedMps) / truth.launchSpeedMps
+        print(String(format: "hidden 0.28–0.55 m: %d points, launch %.3f (truth %.3f, %+.2f %%)", m.pointCount, m.speedMps, truth.launchSpeedMps, 100 * err))
+        XCTAssertLessThan(abs(err), 0.03)
     }
 
     func testBallPlacedAfterStart() throws {

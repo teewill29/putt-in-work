@@ -38,9 +38,11 @@ public final class BallTracker {
         public var launchFraction = 0.4
         public var maxTrackSeconds = 1.0
         /// Frames in a row without the ball that end tracking, and at least this long: a shadow
-        /// or the putter clipping the ball can hide it for a few frames at 60 fps.
+        /// or the putter clipping the ball can hide it for a few frames at 60 fps. Build 80 lost
+        /// four of nine putts for good 0.13–0.17 s after impact, where the ball crossed the printed
+        /// 3 ft mark; 0.2 s carries the track over a gap like that.
         public var lostFrames = 3
-        public var lostSeconds = 0.1
+        public var lostSeconds = 0.2
         /// Points further than this past the last reference mark aren't used in the fit: the
         /// mat calibration is only measured between the marks.
         public var fitBeyondMarksM = 0.15
