@@ -355,8 +355,8 @@ final class PlayController: ObservableObject {
             tvLog("putt on hole \(hole) by \(roundPlayerName): \(p.roll.outcome) · hole done \(r.holeDone)")
             round = r
             saveRoundRecords()
-            var headline = greenResultText(p)
-            if r.holeDone, let n = group?.next { headline += " · \(seatName(n)) next" }
+            let nextUp: String = r.holeDone ? (group?.next).map { " · \(seatName($0)) next" } ?? "" : ""
+            let headline = greenResultText(p) + nextUp
             rolling = true
             resetPending = true
             lastGreenPutt = nil

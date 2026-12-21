@@ -133,6 +133,6 @@ extension PlayController {
     /// Every player's card, in seat order (empty for one player).
     var groupCards: [(name: String, card: Scorecard)] {
         guard let g = group, g.playerCount > 1 else { return [] }
-        return g.rounds.enumerated().map { i, r in (seatName(i), Scorecard(round: r, distancesM: holeDistancesM)) }
+        return g.rounds.enumerated().map { i, r in (name: seatName(i), card: Scorecard(round: r, distancesM: holeDistancesM)) }
     }
 }

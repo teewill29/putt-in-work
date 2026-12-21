@@ -161,17 +161,16 @@ struct CourseSelectView: View {
                 roundButton("plus", k).tvTap(act { $0.stimp(0.5) })
                 Text("on the stimpmeter").font(TVFont.make(26 * k, .medium)).opacity(0.8)
             }
-            HStack(spacing: 14 * k) {
-                miniCard(model.longestM.map(PlayController.distanceText) ?? "—", "Longest first putt", k)
-                miniCard(model.parTotal.map { "\($0)" } ?? "—", "Par for 18", k)
-            }
+            // Build 84: the longest-putt and par cards made room for the players (par is in the header).
+            Text("Longest first putt " + (model.longestM.map(PlayController.distanceText) ?? "—"))
+                .font(TVFont.make(22 * k, .medium)).opacity(0.75)
         }
         .padding(26 * k)
         .background(glass(22 * k))
     }
 
     private func playersCard(_ k: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 14 * k) {
+        VStack(alignment: .leading, spacing: 12 * k) {
             HStack {
                 Label("Players", systemImage: "person.2.fill").font(TVFont.make(28 * k, .semibold))
                 Spacer()
@@ -183,7 +182,7 @@ struct CourseSelectView: View {
                     VStack(spacing: 2 * k) {
                         Text("\(i + 1)").font(TVFont.make(15 * k, .heavy)).opacity(0.6)
                         Text(name ?? "+ Add")
-                            .font(TVFont.make(22 * k, name == nil ? .medium : .semibold))
+                            .font(TVFont.make(26 * k, name == nil ? .medium : .semibold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.5)
                     }
@@ -198,7 +197,8 @@ struct CourseSelectView: View {
                 }
             }
         }
-        .padding(26 * k)
+        .padding(.horizontal, 26 * k)
+        .padding(.vertical, 20 * k)
         .background(glass(22 * k))
     }
 
