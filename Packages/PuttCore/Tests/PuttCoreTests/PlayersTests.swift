@@ -175,7 +175,8 @@ final class PuttStatsTests: XCTestCase {
         let lines = PuttRecord.csv(records).split(separator: "\n")
         XCTAssertEqual(lines.count, 4)
         XCTAssertTrue(lines[0].hasSuffix(",mulligan,putter"))
-        XCTAssertTrue(lines[2].hasSuffix(",1"))
-        XCTAssertFalse(lines[1].hasSuffix(",1"))
+        // The mulligan column, then the putter (empty here).
+        XCTAssertTrue(lines[2].hasSuffix(",1,"))
+        XCTAssertFalse(lines[1].hasSuffix(",1,"))
     }
 }
