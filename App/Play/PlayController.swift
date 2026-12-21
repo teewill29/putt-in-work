@@ -111,6 +111,15 @@ final class PlayController: ObservableObject {
     @Published var quitConfirm: QuitKind?
     /// Adding / renaming / removing a player on the TV.
     @Published var playerEdit: PlayerEdit?
+    /// Putters and who putts with which (build 82).
+    @Published var rack: PutterRack = PutterStore.load()
+    /// The putter check (tape readings on the mat), when open.
+    @Published var putterCheck: PutterCheck?
+    /// Who gets the putter being added.
+    var putterEditPlayer: UUID?
+    /// Tells the camera which putter is in play: its name for the shot bundles and its launch
+    /// profile for the fit.
+    var onPutter: ((String, LaunchProfile) -> Void)? { didSet { applyPutter() } }
 
     /// Main menu: Play, Practice, Read, Stats, Setup.
     @Published var menuOpen = false
@@ -175,6 +184,7 @@ final class PlayController: ObservableObject {
         let roster = PlayerStore.loadRoster()
         self.roster = roster
         store = SessionStore(folder: PlayerStore.sessions(roster.currentID))
+        store.putterName = rack.putter(for: roster.currentID).name
     }
 
     // MARK: Window
@@ -297,6 +307,7 @@ final class PlayController: ObservableObject {
     }
 
     func shot(_ report: ShotReport) {
+        if putterCheck != nil { putterCheckShot(report); return }
         guard isOpen, !menuOpen, !profileOpen, let rend = renderer, preparing == nil else { return }
         numbersOpen = false
         guard let m = report.measurement else {
@@ -513,6 +524,7 @@ final class PlayController: ObservableObject {
         rejection = nil
         climbCleared = nil
         store = SessionStore(folder: PlayerStore.sessions(roster.currentID))
+        store.putterName = rack.putter(for: roster.currentID).name
         quiz = ReadQuiz()
         if modeChoice.isRound { startRound() } else if modeChoice == .read { nextReadPutt() } else { showCurrent() }
     }
@@ -604,7 +616,9 @@ final class PlayController: ObservableObject {
         readPutt = nil
         readAnswer = nil
         store = SessionStore(folder: PlayerStore.sessions(roster.currentID))
+        store.putterName = rack.putter(for: roster.currentID).name
         quiz = ReadQuiz()
+        applyPutter()
     }
 
     private func applyMode() {

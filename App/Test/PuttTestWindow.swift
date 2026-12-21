@@ -110,6 +110,7 @@ final class PuttTestSession: ObservableObject {
         ballRadiusPx = tracker.ballRadiusPx
         markers = mat.crossesPx
         let engine = PuttTestEngine(tracker: tracker)
+        engine.setProfile(launchProfile)
         engine.onPreview = { [weak self] cg, w, h in
             Task { @MainActor in self?.showPreview(cg, w, h) }
         }
@@ -134,6 +135,17 @@ final class PuttTestSession: ObservableObject {
     }
 
     func relearn() { engine?.requestReset() }
+
+    /// The putter in play (build 82): named in every shot bundle, and its launch profile used by
+    /// the fit for what the camera can't see.
+    private(set) var putterName: String?
+    private(set) var launchProfile = LaunchProfile.standard
+
+    func setPutter(name: String, profile: LaunchProfile) {
+        putterName = name
+        launchProfile = profile
+        engine?.setProfile(profile)
+    }
 
     func changeStimp(by d: Double) { setStimp(stimpFt + d) }
 
@@ -241,10 +253,12 @@ final class PuttTestSession: ObservableObject {
         var savedURL: URL?
         if let lens, let mat, let engine {
             let t = engine.latestTiming
-            let bundle = ShotBundle(createdAt: Date(), appBuild: BuildInfo.summary, cameraName: cameraName,
+            var bundle = ShotBundle(createdAt: Date(), appBuild: BuildInfo.summary, cameraName: cameraName,
                                     cameraMode: source.mode?.description ?? "?", deliveredFps: t?.deliveredFps,
                                     droppedFrames: t?.dropped, lens: lens, mat: mat, roi: engine.tracker.roi,
                                     ballRadiusPx: engine.tracker.ballRadiusPx, report: report)
+            bundle.putterName = putterName
+            bundle.launchProfile = launchProfile
             do {
                 try FileManager.default.createDirectory(at: sessionFolder, withIntermediateDirectories: true)
                 let name = String(format: "shot-%03d.json", nextShot)
@@ -356,11 +370,13 @@ final class PuttTestController {
         let play = play
         let shotSession = session
         session.onShot = { [weak shotSession] report in
+            play.learnLaunch(report)
             let before = play.puttsPlayed
             play.shot(report)
             if play.puttsPlayed != before { shotSession?.playedOnTV() }
         }
         session.onState = { play.trackerStateChanged($0) }
+        play.onPutter = { [weak shotSession] name, profile in shotSession?.setPutter(name: name, profile: profile) }
         play.setupStatus = { [weak self] in self?.session.matCheckedAt }
         play.onSetup = { [weak self] in self?.runSetup() }
         closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w,
@@ -386,6 +402,14 @@ final class PuttTestController {
     }
 
     private func handle(_ e: NSEvent) -> Bool {
+        if play.isOpen, play.putterCheck != nil, play.playerEdit == nil {
+            // The putter check: typing goes to the tape box; Esc goes back to Stats.
+            if e.keyCode == 53 { play.closePutterCheck(); return true }
+            if let editor = e.window?.firstResponder as? NSTextView, editor.isFieldEditor { return false }
+            if [36, 76].contains(Int(e.keyCode)) { play.commitTape() }
+            if [15, 11].contains(Int(e.keyCode)) { session.relearn() }
+            return true
+        }
         if play.isOpen, play.playerEdit != nil {
             // The TV's player name box: typing goes to it; Esc cancels, Return saves.
             if e.keyCode == 53 { play.cancelPlayerEdit(); return true }
@@ -414,6 +438,12 @@ final class PuttTestController {
             return true
         }
         switch Int(e.keyCode) {
+        case 35:  // P: the highlighted player's next putter (Stats screen)
+            guard play.isOpen, play.profileOpen else { return false }
+            play.cyclePutter(play.profileIndex)
+        case 8:  // C: putter check for the highlighted player's putter (Stats screen)
+            guard play.isOpen, play.profileOpen else { return false }
+            play.openPutterCheck(play.profileIndex)
         case 14:  // E: rename the highlighted player (Stats screen)
             guard play.isOpen, play.profileOpen else { return false }
             play.beginRename(play.profileIndex)

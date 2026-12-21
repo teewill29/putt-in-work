@@ -25,6 +25,9 @@ public struct ShotBundle: Codable, Equatable, Sendable {
     public var measuredRestDistanceM: Double?
     /// The golfer took this putt back (Cmd+M): the camera misread it. Kept so it can be diagnosed.
     public var mulligan: Bool?
+    /// The putter that hit it (build 82) and the launch profile the fit used for it.
+    public var putterName: String?
+    public var launchProfile: LaunchProfile?
 
     public init(createdAt: Date, appBuild: String, cameraName: String, cameraMode: String, deliveredFps: Double?,
                 droppedFrames: Int?, lens: LensIntrinsics, mat: MatCalibration, roi: PixelBox, ballRadiusPx: Double,
@@ -44,13 +47,14 @@ public struct ShotBundle: Codable, Equatable, Sendable {
     }
 
     /// Fits the saved points again (with today's code).
-    public func refit() -> Result<ShotMeasurement, PuttError> {
+    public func refit(profile: LaunchProfile? = nil) -> Result<ShotMeasurement, PuttError> {
         // As the tracker does: only points within the calibrated stretch of mat.
         let lastMark = mat.crossesM.map(\.x).max() ?? .infinity
         let clear = BallTracker.clearOfEdges(report.points, roi: roi, ballRadiusPx: ballRadiusPx)
         let pts = (clear.count >= ShotFit.minPoints ? clear : report.points)
             .filter { $0.mat.x <= lastMark + BallTracker.Config().fitBeyondMarksM }
-        return ShotFit.fit(points: pts.count >= ShotFit.minPoints ? pts : report.points, address: report.address?.mat)
+        return ShotFit.fit(points: pts.count >= ShotFit.minPoints ? pts : report.points, address: report.address?.mat,
+                           profile: profile ?? launchProfile ?? .standard)
     }
 
     public func jsonData() throws -> Data {

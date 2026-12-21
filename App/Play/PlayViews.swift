@@ -58,9 +58,9 @@ struct PlayerEditView: View {
             ZStack {
                 Color.black.opacity(0.6)
                 VStack(alignment: .leading, spacing: 24 * k) {
-                    Text(e.noticeOnly ? "Players" : e.title).font(TVFont.make(60 * k, .heavy))
+                    Text(e.noticeOnly ? (e.forPutter ? "Putters" : "Players") : e.title).font(TVFont.make(60 * k, .heavy))
                     if e.removing != nil {
-                        Text("Their saved rounds and putts stay on disk but leave the Stats screen.")
+                        Text(e.forPutter ? "Putts saved with it keep its name." : "Their saved rounds and putts stay on disk but leave the Stats screen.")
                             .font(TVFont.make(28 * k, .medium)).opacity(0.85)
                     } else if typing {
                         TextField("Name", text: Binding(get: { play.playerEdit?.text ?? "" },
@@ -117,6 +117,7 @@ struct TVHUD: View {
         ZStack {
             screen
             if let n = play.numbers { NumbersView(m: n, actions: play.numbersActions) }
+            if let c = play.putterCheckScreen { PutterCheckView(m: c, play: play) }
             if play.playerEdit != nil { PlayerEditView(play: play) }
             if let q = play.quitConfirm {
                 QuitConfirmView(kind: q, quit: { play.confirmQuit() }, keep: { play.cancelQuit() })

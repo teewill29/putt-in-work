@@ -114,7 +114,11 @@ public enum ShotFit {
     /// view, and for short tracks.
     public static let observedRollFraction = 0.70
 
-    public static func fit(points raw: [BallObservation], address: Vec2?) -> Result<ShotMeasurement, PuttError> {
+    /// `profile`: how the golfer's putter launches the ball (`Putter.profile`), used only where
+    /// the camera didn't see enough to measure it: putts that skid through the whole view, and
+    /// short tracks.
+    public static func fit(points raw: [BallObservation], address: Vec2?,
+                           profile: LaunchProfile = .standard) -> Result<ShotMeasurement, PuttError> {
         let pts = raw.sorted { $0.timestampSec < $1.timestampSec }
         guard pts.count >= minPoints else {
             return .failure(PuttError("Re-hit: the ball was only seen in \(pts.count) frame(s) after impact."))
@@ -205,11 +209,12 @@ public enum ShotFit {
             // The last sightings before the ball is lost are often part covered (that's why it was
             // lost): their centers lag. Drop up to three from the end until the rest fit.
             var n = use.count
-            var result = shortTrack(use: use, ts: ts, ss: ss, t0: t0, address: address, u: u, lineRms: lineRms, span: span)
+            var result = shortTrack(use: use, ts: ts, ss: ss, t0: t0, address: address, u: u, lineRms: lineRms, span: span,
+                                    profile: profile)
             while case .failure = result, n > minPoints, use.count - n < 3, ts[n - 2] >= minSpanSec {
                 n -= 1
                 result = shortTrack(use: Array(use.prefix(n)), ts: Array(ts.prefix(n)), ss: Array(ss.prefix(n)), t0: t0,
-                                    address: address, u: u, lineRms: lineRms, span: ts[n - 1])
+                                    address: address, u: u, lineRms: lineRms, span: ts[n - 1], profile: profile)
             }
             return result
         }
@@ -280,7 +285,7 @@ public enum ShotFit {
             // v_eq² = v_R² + 2·a_roll·s_c. Shown launch = v_R × 7/5, as for putts with a seen roll.
             let aSkid = fit.a1
             let vSkid = speed
-            let vRoll = vSkid * observedRollFraction
+            let vRoll = vSkid * profile.rollFraction
             rollEquivalent = (vRoll * vRoll + nominalDecelMps2 * (vSkid * vSkid - vRoll * vRoll) / aSkid).squareRoot()
             rollSpeed = vRoll
             speed = vRoll / rollFraction
@@ -328,16 +333,17 @@ public enum ShotFit {
     /// Point scatter along the line assumed when weighing the points against that prior.
     static let alongSigmaM = 0.0015
 
-    /// A short track: skid at a deceleration near `shortTrackSkidDecelMps2` from the address until
-    /// the ball has slowed to `observedRollFraction` of its skid speed, then roll at
+    /// A short track: skid at a deceleration near the profile's (`shortTrackSkidDecelMps2` by
+    /// default) from the address until the ball has slowed to the profile's roll fraction of its
+    /// skid speed, then roll at
     /// `nominalDecelMps2`. Fitted: impact time, skid speed at the address and skid deceleration
     /// (held to the nominal by a prior, since 0.1 s of points can't pin it alone).
     static func shortTrack(use: [BallObservation], ts: [Double], ss: [Double], t0: Double, address: Vec2?,
-                           u: Vec2, lineRms: Double, span: Double) -> Result<ShotMeasurement, PuttError> {
+                           u: Vec2, lineRms: Double, span: Double, profile: LaunchProfile) -> Result<ShotMeasurement, PuttError> {
         guard let lin = AlongFit.linear(ts, ss), lin.v0 > 0.05 else {
             return .failure(PuttError("Re-hit: the ball didn't move toward the target."))
         }
-        let fr = observedRollFraction, aRoll = nominalDecelMps2
+        let fr = profile.rollFraction, aRoll = nominalDecelMps2, aSkid0 = profile.skidDecelMps2
         func model(_ tau: Double, _ vS: Double, _ aS: Double) -> Double {
             guard tau > 0 else { return vS * tau }
             let vR = fr * vS, tc = (vS - vR) / aS
@@ -347,13 +353,13 @@ public enum ShotFit {
         }
         // Parameters: impact time (relative to the first point), skid speed, skid deceleration;
         // without an address, the start offset in place of the impact time (impact at the first point).
-        var p = [address != nil ? -lin.s0 / lin.v0 : lin.s0, lin.v0 * 1.05, shortTrackSkidDecelMps2]
+        var p = [address != nil ? -lin.s0 / lin.v0 : lin.s0, lin.v0 * 1.05, aSkid0]
         func residuals(_ p: [Double]) -> [Double] {
             var r = zip(ts, ss).map { t, s -> Double in
                 let m = address != nil ? model(t - p[0], p[1], p[2]) : p[0] + model(t, p[1], p[2])
                 return (s - m) / alongSigmaM
             }
-            r.append((p[2] - shortTrackSkidDecelMps2) / skidDecelSigmaMps2)
+            r.append((p[2] - aSkid0) / skidDecelSigmaMps2)
             return r
         }
         for _ in 0..<30 {

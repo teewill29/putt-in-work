@@ -25,6 +25,8 @@ public struct PuttRecord: Codable, Equatable, Sendable {
     /// Taken back with a mulligan (Cmd+M: the camera misread it). Kept in the file for diagnosis,
     /// left out of every stat. Nil in older files.
     public var mulligan: Bool?
+    /// The putter that hit it (build 82). Nil in older files.
+    public var putter: String?
 
     public init(time: Date, mode: String, hole: Int? = nil, stimpFt: Double, distanceToHoleM: Double, riseM: Double? = nil,
                 launchSpeedMps: Double, rollOutSpeedMps: Double, startLineRad: Double, aimOffsetM: Double? = nil, holed: Bool,
@@ -65,7 +67,12 @@ public struct PuttRecord: Codable, Equatable, Sendable {
         gimme = p.gimme
     }
 
-    public static let csvHeader = "time,mode,hole,stimp,hole_ft,rise_in,ball_speed_mph,rollout_mps,start_line_deg_left,aim_in_left,holed,rolled_ft,long_ft,left_in,leave_ft,out_of_bounds,gimme,mulligan"
+    /// A free-text CSV field: quoted when it holds a comma or a quote.
+    static func csvField(_ s: String) -> String {
+        s.contains(",") || s.contains("\"") ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s
+    }
+
+    public static let csvHeader = "time,mode,hole,stimp,hole_ft,rise_in,ball_speed_mph,rollout_mps,start_line_deg_left,aim_in_left,holed,rolled_ft,long_ft,left_in,leave_ft,out_of_bounds,gimme,mulligan,putter"
 
     public var csvLine: String {
         func f(_ v: Double?, _ fmt: String) -> String { v.map { String(format: fmt, $0) } ?? "" }
@@ -76,7 +83,8 @@ public struct PuttRecord: Codable, Equatable, Sendable {
                 f(Units.degrees(fromRadians: startLineRad), "%.2f"), f(aimOffsetM.map(Units.inches(fromMeters:)), "%.1f"),
                 holed ? "1" : "0", f(Units.feet(fromMeters: rolledM), "%.2f"), f(longM.map(Units.feet(fromMeters:)), "%.2f"),
                 f(leftM.map(Units.inches(fromMeters:)), "%.1f"), f(Units.feet(fromMeters: leaveM), "%.2f"),
-                outOfBounds ? "1" : "0", gimme.map { $0 ? "1" : "0" } ?? "", mulligan == true ? "1" : ""].joined(separator: ",")
+                outOfBounds ? "1" : "0", gimme.map { $0 ? "1" : "0" } ?? "", mulligan == true ? "1" : "",
+                Self.csvField(putter ?? "")].joined(separator: ",")
     }
 
     public static func csv(_ records: [PuttRecord]) -> String {

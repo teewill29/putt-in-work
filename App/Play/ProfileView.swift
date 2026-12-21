@@ -34,7 +34,7 @@ struct ProfileView: View {
                     }
                     .padding(.horizontal, 40 * k)
                     .padding(.top, 24 * k)
-                    Text("↑/↓ player · S = Progress / Putting · ←/→ filter · Return = play as this player · N = new player · E = rename · Esc = menu")
+                    Text("↑/↓ player · S = Progress / Putting · ←/→ filter · Return = play as · N = new player · E = rename · P = next putter · C = putter check · Esc = menu")
                         .font(TVFont.make(20 * k, .medium))
                         .opacity(0.6)
                         .padding(.horizontal, 40 * k)
@@ -109,6 +109,9 @@ struct ProfileView: View {
                     .frame(width: 52 * k, height: 52 * k)
                     VStack(alignment: .leading, spacing: 2 * k) {
                         Text(p.name).font(TVFont.make(28 * k, .bold)).lineLimit(1).minimumScaleFactor(0.6)
+                        if m.putterNames.indices.contains(i) {
+                            Text(m.putterNames[i]).font(TVFont.make(16 * k, .semibold)).opacity(0.7).lineLimit(1)
+                        }
                         if p.id == m.currentID {
                             Text("PLAYING").font(TVFont.make(14 * k, .heavy)).foregroundColor(Self.lime)
                         }
@@ -134,8 +137,37 @@ struct ProfileView: View {
                 smallButton("Rename", "pencil", k).tvTap(act { a in a.rename(m.highlighted) })
                 smallButton("Remove", "trash", k).tvTap(act { a in a.remove(m.highlighted) })
             }
+            putterPanel(k)
         }
         .frame(width: 330 * k, alignment: .topLeading)
+    }
+
+    /// The highlighted player's putter (build 82): P = next putter, C = putter check.
+    private func putterPanel(_ k: CGFloat) -> some View {
+        let name = m.putterNames.indices.contains(m.highlighted) ? m.putterNames[m.highlighted] : "–"
+        return VStack(alignment: .leading, spacing: 10 * k) {
+            Text("PUTTER").font(TVFont.make(18 * k, .bold)).opacity(0.6).padding(.top, 18 * k)
+            HStack(spacing: 10 * k) {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                Text(name).font(TVFont.make(24 * k, .bold)).lineLimit(1).minimumScaleFactor(0.6)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16 * k).padding(.vertical, 12 * k)
+            .background(RoundedRectangle(cornerRadius: 12 * k).fill(Color.white.opacity(0.1)))
+            .tvTap(act { a in a.cyclePutter(m.highlighted) })
+            HStack(spacing: 10 * k) {
+                smallButton("Add", "plus", k).tvTap(act { a in a.addPutter(m.highlighted) })
+                smallButton("Rename", "pencil", k).tvTap(act { a in a.renamePutter(m.highlighted) })
+            }
+            Label("Putter check", systemImage: "ruler")
+                .font(TVFont.make(22 * k, .semibold))
+                .foregroundColor(.black)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12 * k)
+                .background(RoundedRectangle(cornerRadius: 12 * k).fill(Self.lime))
+                .tvTap(act { a in a.checkPutter(m.highlighted) })
+            Text(m.putterNote).font(TVFont.make(15 * k, .medium)).opacity(0.55).fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private func smallButton(_ title: String, _ symbol: String, _ k: CGFloat) -> some View {

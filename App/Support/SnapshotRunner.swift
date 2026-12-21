@@ -221,7 +221,9 @@ enum SnapshotRunner {
             }
             let playerHistory = PlayerHistory(rounds: rounds)
             func profile(_ putting: Bool) -> AnyView {
-                AnyView(ProfileView(m: ProfileScreenModel(players: [me, bro], highlighted: 0, currentID: me.id,
+                AnyView(ProfileView(m: ProfileScreenModel(players: [me, bro], putterNames: ["Ping Anser PLD", "Putter 1"],
+                                                          putterNote: "Learned from 14 putts · rolls at 0.69 of skid speed, skids at 3.8 m/s²",
+                                                          highlighted: 0, currentID: me.id,
                                                           putting: putting, filterLabel: ProfileFilter.all[0].label,
                                                           history: playerHistory, stats: PuttStats(records: records))))
             }

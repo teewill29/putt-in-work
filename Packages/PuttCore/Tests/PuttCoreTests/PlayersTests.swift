@@ -174,7 +174,7 @@ final class PuttStatsTests: XCTestCase {
         XCTAssertEqual(back.map { $0.mulligan == true }, [false, true, false])
         let lines = PuttRecord.csv(records).split(separator: "\n")
         XCTAssertEqual(lines.count, 4)
-        XCTAssertTrue(lines[0].hasSuffix(",mulligan"))
+        XCTAssertTrue(lines[0].hasSuffix(",mulligan,putter"))
         XCTAssertTrue(lines[2].hasSuffix(",1"))
         XCTAssertFalse(lines[1].hasSuffix(",1"))
     }

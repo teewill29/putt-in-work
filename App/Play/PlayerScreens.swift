@@ -26,6 +26,10 @@ struct ProfileFilter {
 /// What the stats screen shows, as plain values (the CI snapshot renders it too).
 struct ProfileScreenModel {
     var players: [Player]
+    /// Each player's putter, in player order (build 82).
+    var putterNames: [String] = []
+    /// The highlighted player's putter: what the camera has learned of it.
+    var putterNote = ""
     var highlighted: Int
     var currentID: UUID
     var putting: Bool
@@ -44,6 +48,10 @@ struct ProfileActions {
     var add: () -> Void = {}
     var rename: (Int) -> Void = { _ in }
     var remove: (Int) -> Void = { _ in }
+    var cyclePutter: (Int) -> Void = { _ in }
+    var addPutter: (Int) -> Void = { _ in }
+    var renamePutter: (Int) -> Void = { _ in }
+    var checkPutter: (Int) -> Void = { _ in }
 }
 
 /// Adding, renaming or removing a player on the TV (owner, build 79: set up players in the app,
@@ -57,9 +65,12 @@ struct PlayerEdit {
     var error: String?
     /// Only a message (e.g. can't remove the last player): Return or Esc closes it.
     var noticeOnly = false
+    /// A putter's name, not a player's (build 82); `renaming` / `removing` are putter ids then.
+    var forPutter = false
 
     var title: String {
         if removing != nil { return "Remove \(text)?" }
+        if forPutter { return renaming == nil ? "New putter" : "Rename putter" }
         return renaming == nil ? "New player" : "Rename player"
     }
 }
@@ -162,6 +173,10 @@ extension PlayController {
             playerEdit = nil
             return
         }
+        if e.forPutter {
+            commitPutterEdit(e)
+            return
+        }
         let note: String?
         if let id = e.removing {
             note = removePlayer(id)
@@ -188,7 +203,7 @@ extension PlayController {
     }
 
     /// Typing goes to the TV: its window takes the keyboard.
-    private func focusTV() {
+    func focusTV() {
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }
@@ -249,7 +264,9 @@ extension PlayController {
         let f = ProfileFilter.all[profileFilter % ProfileFilter.all.count]
         let data = profileData[roster.players[i].id]
         let since = f.days.map { Date().addingTimeInterval(-Double($0) * 86_400) }
-        return ProfileScreenModel(players: roster.players, highlighted: i, currentID: roster.currentID,
+        let putter = rack.putter(for: roster.players[i].id)
+        return ProfileScreenModel(players: roster.players, putterNames: roster.players.map { rack.putter(for: $0.id).name },
+                                  putterNote: Self.putterNote(putter), highlighted: i, currentID: roster.currentID,
                                   putting: profilePutting, filterLabel: f.label, history: data?.history,
                                   stats: data.map { PuttStats(records: $0.putts, source: f.source, since: since) })
     }
@@ -270,6 +287,10 @@ extension PlayController {
                        filter: { [weak self] in self?.profileNextFilter() },
                        add: { [weak self] in self?.beginAddPlayer() },
                        rename: { [weak self] i in self?.beginRename(i) },
-                       remove: { [weak self] i in self?.beginRemove(i) })
+                       remove: { [weak self] i in self?.beginRemove(i) },
+                       cyclePutter: { [weak self] i in self?.cyclePutter(i) },
+                       addPutter: { [weak self] i in self?.beginAddPutter(i) },
+                       renamePutter: { [weak self] i in self?.beginRenamePutter(i) },
+                       checkPutter: { [weak self] i in self?.openPutterCheck(i) })
     }
 }

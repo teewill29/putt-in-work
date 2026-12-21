@@ -45,6 +45,11 @@ final class PuttTestEngine: @unchecked Sendable {
         self.tracker = tracker
     }
 
+    /// The putter's launch profile for the fit (build 82), applied on the vision queue.
+    func setProfile(_ p: LaunchProfile) {
+        vision.async { [self] in tracker.launchProfile = p }
+    }
+
     /// Relearn the empty mat (on the next frame).
     func requestReset() {
         lock.lock()

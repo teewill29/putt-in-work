@@ -107,6 +107,9 @@ public final class BallTracker {
     public private(set) var track: [BallObservation] = []
     /// Diagnostics (tests and shot debugging).
     public var debugLog: ((String) -> Void)?
+    /// The golfer's putter, for what the camera can't see of the launch (`ShotFit`). Set it on
+    /// the queue that runs `process`.
+    public var launchProfile: LaunchProfile = .standard
 
     // Background, full ROI resolution.
     private var bg: [Float]
@@ -689,7 +692,8 @@ public final class BallTracker {
         var report = ShotReport(address: address, points: pts, measurement: nil, rejection: nil)
         let clear = Self.clearOfEdges(pts, roi: roi, ballRadiusPx: ballRadiusPx)
         let inCalibrated = (clear.count >= ShotFit.minPoints ? clear : pts).filter { $0.mat.x <= markX1 + config.fitBeyondMarksM }
-        switch ShotFit.fit(points: inCalibrated.count >= ShotFit.minPoints ? inCalibrated : pts, address: address?.mat) {
+        switch ShotFit.fit(points: inCalibrated.count >= ShotFit.minPoints ? inCalibrated : pts, address: address?.mat,
+                           profile: launchProfile) {
         case .success(let m): report.measurement = m
         case .failure(let e): report.rejection = e.description
         }

@@ -20,7 +20,12 @@ final class SessionStore {
         baseName = f.string(from: start)
     }
 
+    /// The putter in the player's hands (build 82), written on every putt saved.
+    var putterName: String?
+
     func add(_ r: PuttRecord) {
+        var r = r
+        if r.putter == nil { r.putter = putterName }
         records.append(r)
         write()
     }
