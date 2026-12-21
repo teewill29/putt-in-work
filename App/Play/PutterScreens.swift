@@ -72,12 +72,13 @@ struct PutterCheckModel {
 }
 
 extension PlayController {
-    var currentPutter: Putter { rack.putter(for: roster.currentID) }
+    /// The putter of whoever's putting: the player who's up in a round, else the one playing.
+    var currentPutter: Putter { rack.putter(for: activePlayerID) }
 
     /// The camera fits with the playing player's putter, and the session files name it.
     func applyPutter() {
         let p = currentPutter
-        store.putterName = p.name
+        if let seat = activeSeat { seat.store?.putterName = p.name } else { store.putterName = p.name }
         onPutter?(p.name, p.profile)
     }
 
@@ -87,7 +88,7 @@ extension PlayController {
 
     /// Every measured putt: the playing putter learns its launch from the ones the camera saw well.
     func learnLaunch(_ report: ShotReport) {
-        guard let m = report.measurement else { return }
+        guard let m = report.measurement, activePlayerID != GameSetup.guestID else { return }
         var p = currentPutter
         guard p.learn(from: m) else { return }
         rack.update(p)
@@ -159,14 +160,16 @@ extension PlayController {
         guard roster.players.indices.contains(i) else { return }
         let id = roster.players[i].id
         if id != roster.currentID { switchPlayer(to: id) }
-        putterCheck = PutterCheck(putterID: currentPutter.id,
+        putterCheck = PutterCheck(putterID: rack.putter(for: id).id,
                                   message: "Putt on the mat. When the ball stops, type where it stopped and press Return.")
+        applyPutter()
         tvLog("putter check opened: \(currentPutter.name)")
         focusTV()
     }
 
     func closePutterCheck() {
         putterCheck = nil
+        applyPutter()
         window?.makeFirstResponder(nil)
     }
 

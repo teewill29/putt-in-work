@@ -128,10 +128,11 @@ enum SnapshotRunner {
             let cup = g.cups[h.cupIndex]
             r.load(green: g, id: "select-\(ci)")
             r.showOverview(ball: h.start, cup: cup)
-            let model = CourseSelectModel.make(course: course, names: PlayController.courses.map(\.name), index: ci, hole: 0,
+            var model = CourseSelectModel.make(course: course, names: PlayController.courses.map(\.name), index: ci, hole: 0,
                                                stimpFt: 10, gimmeFt: 2,
                                                ballPoint: r.screenPoint(of: h.start, aspect: 16.0 / 9.0),
                                                cupPoint: r.screenPoint(of: cup, aspect: 16.0 / 9.0), loading: false)
+            if ci == 0 { model.players = ["Player 1", "Player 2", "Guest 3", nil] }
             composite("select-\(entry.name.lowercased())", AnyView(CourseSelectView(model: model)))
         }
 
@@ -182,6 +183,22 @@ enum SnapshotRunner {
             r.load(green: round.green, id: "round-6")
             r.place(ball: round.ball, cup: round.cup, aim: round.cup)
             composite("screen-scorecard-thru6", card(stats: false))
+            // Three players (build 84): the same card with a stroke here and there.
+            let base = Scorecard(round: round, distancesM: distances)
+            func varied(_ d: [Int]) -> Scorecard {
+                var c = base
+                for (j, x) in d.enumerated() where j < c.holes.count {
+                    if let st = c.holes[j].strokes { c.holes[j].strokes = max(1, st + x); c.holes[j].gimme = false; c.holes[j].pickedUp = false }
+                }
+                return c
+            }
+            var group = ScorecardScreen(card: base, courseName: course.name, stimpFt: 10, gimmeFt: 2, maxStrokes: round.maxStrokes,
+                                        finished: false, holeDone: true, headline: lastHeadline, headlineColor: .green,
+                                        summary: RoundSummary(round: round), statsTab: false, playerName: "Player 1")
+            group.players = [.init(name: "Player 1", card: base), .init(name: "Player 2", card: varied([1, 0, -1, 1, 0, 2])),
+                             .init(name: "Guest 3", card: varied([0, 1, 1, 0, 1, 0]))]
+            group.upIndex = 1
+            composite("screen-scorecard-group", AnyView(ScorecardView(s: group)))
             round.nextHole()
             putt()  // hole 7, first putt: the in-play screen shows it
             r.zoneRadiusM = round.gimmeM
@@ -195,6 +212,8 @@ enum SnapshotRunner {
                                          statusColor: .green, notice: nil, gridOn: true, soundOn: true)
             hud.playerName = "Player 1"
             composite("screen-play", AnyView(RoundHUD(m: hud)))
+            hud.standings = "Player 1 +1 · Player 2 E · Guest 3 +3"
+            composite("screen-play-group", AnyView(RoundHUD(m: hud)))
             let history = round.putts.map(ShotNumbers.init(green:))
             composite("screen-numbers", AnyView(NumbersView(m: NumbersModel(history: history, title: course.name + " · hole 7"))))
             finishHole()

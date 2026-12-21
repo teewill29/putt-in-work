@@ -18,6 +18,14 @@ struct ScorecardScreen {
     /// Whose card it is; empty = not shown.
     var playerName = ""
     var date = Date()
+    /// More than one player (build 84): everyone's card, one PUTTS row each, in seat order.
+    struct PlayerCard {
+        var name: String
+        var card: Scorecard
+    }
+    var players: [PlayerCard] = []
+    /// The player who's up (index into `players`).
+    var upIndex = 0
 }
 
 /// Taps on the scorecard; nil = inert (snapshot).
@@ -75,7 +83,7 @@ struct ScorecardView: View {
     private func header(_ k: CGFloat) -> some View {
         HStack(alignment: .center, spacing: 18 * k) {
             VStack(alignment: .leading, spacing: 4 * k) {
-                Text(s.playerName.isEmpty ? s.courseName.uppercased()
+                Text(s.playerName.isEmpty || (!s.players.isEmpty && !s.statsTab) ? s.courseName.uppercased()
                      : s.playerName.uppercased() + "  ·  " + s.courseName.uppercased())
                     .font(TVFont.make(36 * k, .bold))
                     .lineLimit(1)
@@ -118,6 +126,10 @@ struct ScorecardView: View {
     }
 
     private var subtitle: String {
+        if !s.players.isEmpty, !s.statsTab {
+            let t = s.players.map { p in p.name + " " + (p.card.total.played > 0 ? Self.toParText(p.card.total.toPar) : "–") }
+            return (s.finished ? "Final · " : "") + t.joined(separator: " · ")
+        }
         if s.finished { return "Final · " + Self.toParText(s.card.total.toPar) }
         let t = s.card.total
         return t.played > 0 ? Self.toParText(t.toPar) + " thru \(t.played)" : "Hole \(s.card.currentHole)"
@@ -171,7 +183,14 @@ struct ScorecardView: View {
             row("HOLE", label, dark: true, k) { c in Text(self.holeTitle(c)) }
             row("PAR", label, dark: false, k) { c in Text(self.parText(c)) }
             row("FEET", label, dark: false, k) { c in Text(self.feetText(c)) }
-            row("PUTTS", label, dark: false, tall: true, k) { c in self.scoreCell(c, k) }
+            if s.players.isEmpty {
+                row("PUTTS", label, dark: false, tall: true, k) { c in self.scoreCell(c, self.s.card, k) }
+            } else {
+                ForEach(s.players.indices, id: \.self) { i in
+                    row(s.players[i].name.uppercased(), label, dark: false, height: s.players.count > 2 ? 72 : 84,
+                        up: i == s.upIndex && !s.finished, k) { c in self.scoreCell(c, self.s.players[i].card, k) }
+                }
+            }
             Spacer(minLength: 0)
             legend(k)
         }
@@ -179,19 +198,26 @@ struct ScorecardView: View {
         .background(Self.paper)
     }
 
-    private func row<Cell: View>(_ title: String, _ labelW: CGFloat, dark: Bool, tall: Bool = false, _ k: CGFloat,
+    private func row<Cell: View>(_ title: String, _ labelW: CGFloat, dark: Bool, tall: Bool = false, height: CGFloat? = nil,
+                                 up: Bool = false, _ k: CGFloat,
                                  @ViewBuilder cell: @escaping (Column) -> Cell) -> some View {
         HStack(spacing: 0) {
             Text(title)
                 .font(TVFont.make(24 * k, .bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
                 .frame(width: labelW, alignment: .leading)
                 .padding(.leading, 30 * k)
+                .overlay(alignment: .leading) {
+                    // The player who's up.
+                    if up { Rectangle().fill(Self.lime).frame(width: 8 * k) }
+                }
             ForEach(columns, id: \.self) { c in
                 cell(c)
                     .font(TVFont.make((isTotal(c) ? 28 : 27) * k, isTotal(c) || dark ? .bold : .medium))
                     .monospacedDigit()
                     .frame(maxWidth: .infinity)
-                    .frame(height: (tall ? 84 : 62) * k)
+                    .frame(height: (height ?? (tall ? 84 : 62)) * k)
                     .background(columnShade(c, dark: dark))
             }
         }
@@ -212,12 +238,13 @@ struct ScorecardView: View {
         return isTotal(c) && !dark ? Color.black.opacity(0.05) : Color.clear
     }
 
-    private func total(_ c: Column) -> Scorecard.Total? {
+    private func total(_ c: Column, _ card: Scorecard? = nil) -> Scorecard.Total? {
+        let card = card ?? s.card
         switch c {
         case .hole: return nil
-        case .out: return s.card.front
-        case .inn: return s.card.back
-        case .total: return s.card.total
+        case .out: return card.front
+        case .inn: return card.back
+        case .total: return card.total
         }
     }
 
@@ -241,15 +268,15 @@ struct ScorecardView: View {
         return m > 0 ? "\(Int(Units.feet(fromMeters: m).rounded()))" : "–"
     }
 
-    @ViewBuilder private func scoreCell(_ c: Column, _ k: CGFloat) -> some View {
-        if case .hole(let i) = c {
-            let h = s.card.holes[i]
+    @ViewBuilder private func scoreCell(_ c: Column, _ card: Scorecard, _ k: CGFloat) -> some View {
+        if case .hole(let i) = c, i < card.holes.count {
+            let h = card.holes[i]
             if let n = h.strokes, let mark = h.mark {
                 ScoreMark(strokes: n, mark: mark, gimme: h.gimme, pickedUp: h.pickedUp, k: k)
             } else {
                 Text("")
             }
-        } else if let t = total(c), let n = t.strokes {
+        } else if let t = total(c, card), let n = t.strokes {
             Text("\(n)").font(TVFont.make(32 * k, .heavy))
         } else {
             Text("")

@@ -190,6 +190,14 @@ public struct Round: Sendable {
         return putt
     }
 
+    /// Gives up on this hole without moving on: scored as picked up (the pick-up count).
+    public mutating func pickUp() {
+        guard !holeDone else { return }
+        strokes[strokes.count - 1] = maxStrokes
+        holeDone = true
+        aimPoint = cup
+    }
+
     /// Moves to the next hole (after the current one is done, or to skip it: scored as picked up).
     public mutating func nextHole() {
         guard holeIndex + 1 < course.holes.count else { return }

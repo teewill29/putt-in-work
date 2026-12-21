@@ -22,6 +22,8 @@ struct CourseSelectModel {
     var ballPoint: CGPoint?
     var cupPoint: CGPoint?
     var loading: Bool
+    /// Who's playing, seats 1–4 (nil = empty seat). Build 84.
+    var players: [String?] = ["Player 1", nil, nil, nil]
 
     /// Builds the model for a saved course and one of its holes.
     @MainActor static func make(course: Course?, names: [String], index: Int, hole: Int, stimpFt: Double, gimmeFt: Double,
@@ -72,6 +74,8 @@ struct CourseSelectActions {
     var menu: () -> Void
     /// Green speed for the round, ± feet on the stimpmeter.
     var stimp: (Double) -> Void
+    /// A seat clicked: its next player.
+    var seat: (Int) -> Void = { _ in }
 }
 
 /// Course select on the TV, after the owner's reference: aerial of the hole, dark glass cards
@@ -97,6 +101,7 @@ struct CourseSelectView: View {
                 VStack(alignment: .leading, spacing: 22 * k) {
                     header(k)
                     conditions(k)
+                    playersCard(k)
                     tipCard(k)
                     Spacer()
                 }
@@ -159,6 +164,38 @@ struct CourseSelectView: View {
             HStack(spacing: 14 * k) {
                 miniCard(model.longestM.map(PlayController.distanceText) ?? "—", "Longest first putt", k)
                 miniCard(model.parTotal.map { "\($0)" } ?? "—", "Par for 18", k)
+            }
+        }
+        .padding(26 * k)
+        .background(glass(22 * k))
+    }
+
+    private func playersCard(_ k: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 14 * k) {
+            HStack {
+                Label("Players", systemImage: "person.2.fill").font(TVFont.make(28 * k, .semibold))
+                Spacer()
+                Text("Click a seat, or 1–4").font(TVFont.make(18 * k, .medium)).opacity(0.7)
+            }
+            HStack(spacing: 10 * k) {
+                ForEach(0..<model.players.count, id: \.self) { i in
+                    let name: String? = model.players[i]
+                    VStack(spacing: 2 * k) {
+                        Text("\(i + 1)").font(TVFont.make(15 * k, .heavy)).opacity(0.6)
+                        Text(name ?? "+ Add")
+                            .font(TVFont.make(22 * k, name == nil ? .medium : .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                    }
+                    .foregroundColor(name == nil ? .white.opacity(0.6) : (i == 0 ? .black : .white))
+                    .padding(.vertical, 10 * k)
+                    .frame(maxWidth: .infinity)
+                    .background(RoundedRectangle(cornerRadius: 14 * k)
+                        .fill(name == nil ? Color.white.opacity(0.06) : (i == 0 ? Self.lime : Color.white.opacity(0.18))))
+                    .overlay(RoundedRectangle(cornerRadius: 14 * k)
+                        .stroke(Color.white.opacity(name == nil ? 0.18 : 0), style: StrokeStyle(lineWidth: 1.5 * k, dash: [6 * k, 5 * k])))
+                    .tvTap(act { $0.seat(i) })
+                }
             }
         }
         .padding(26 * k)

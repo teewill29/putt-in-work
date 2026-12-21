@@ -24,16 +24,22 @@ final class PlayController: ObservableObject {
     @Published private(set) var holeTargetM: Double
     @Published private(set) var stimpFt: Double
     @Published private(set) var lastPutt: DrillPutt?
-    @Published private(set) var lastGreenPutt: GreenPutt?
+    @Published var lastGreenPutt: GreenPutt?
     /// The round's result headline, worked out when the putt was played (the hole may have moved on since).
-    @Published private(set) var lastGreenHeadline = ""
+    @Published var lastGreenHeadline = ""
     @Published var rejection: String?
     @Published var rolling = false
     @Published private(set) var trackerState: BallTracker.State?
     @Published private(set) var stats: DrillStats?
     @Published private(set) var isOpen = false
     @Published private(set) var screenNote = ""
-    @Published private(set) var round: Round?
+    /// The round: one per player, all on the same course (build 84: up to 4 players, putting out in turn).
+    @Published var group: RoundGroup?
+    /// The round of the player who's up.
+    private(set) var round: Round? {
+        get { group?.currentRound }
+        set { if let newValue { group?.currentRound = newValue } else { group = nil } }
+    }
     @Published private(set) var preparing: String?
     @Published private(set) var climbCleared: Int?
     @Published private(set) var climbBest: Int?
@@ -51,7 +57,7 @@ final class PlayController: ObservableObject {
     @Published var gimmeFt: Double = 2 {
         didSet {
             UserDefaults.standard.set(gimmeFt, forKey: "round.gimmeFt")
-            if var r = round { r.gimmeM = Units.meters(fromFeet: gimmeFt); round = r }
+            group?.setGimme(Units.meters(fromFeet: gimmeFt))
             if modeChoice.isRound, !rolling { renderer?.zoneRadiusM = gimmeFt > 0 ? Units.meters(fromFeet: gimmeFt) : nil }
         }
     }
@@ -99,13 +105,13 @@ final class PlayController: ObservableObject {
     @Published var gameSetupOpen = false
     @Published var gameSetup = GameSetup()
     @Published var game: GameState?
-    /// The round being played, as it's saved for its player.
-    var roundRecordID = UUID()
+    /// The round's players, in seat order (the same order as `group.rounds`).
+    var roundSeats: [RoundSeat] = []
     var roundStartedAt = Date()
-    var roundPlayerID: UUID?
-    /// Where the round's putts start in its session file, so quitting can take them out.
-    var roundStore: SessionStore?
-    var roundPuttsFrom = 0
+    /// Who's picked for the next round on course select: seat 0 always someone, nil = empty.
+    @Published var roundLineup: [UUID?] = [nil, nil, nil, nil]
+    /// "Ryan, you're up": shown on the green until that player putts.
+    @Published var turnNote: String?
     /// Quit asked, waiting for Return (quit, nothing saved) or Esc (keep playing).
     enum QuitKind { case round, game }
     @Published var quitConfirm: QuitKind?
@@ -294,13 +300,17 @@ final class PlayController: ObservableObject {
     private func nextPuttIfPending() {
         guard resetPending, !rolling, preparing == nil, trackerState == .ready else {
             if round?.holeDone == true {
-                tvLog("next hole waits: pending \(resetPending) rolling \(rolling) preparing \(preparing ?? "-") tracker \(trackerState?.rawValue ?? "none")")
+                tvLog("next putt waits: pending \(resetPending) rolling \(rolling) preparing \(preparing ?? "-") tracker \(trackerState?.rawValue ?? "none")")
             }
             return
         }
         if game != nil { showCurrent(); return }
-        if let r = round, modeChoice.isRound, r.holeDone {
-            if !r.isFinished { nextRoundHole() }
+        if let g = group, modeChoice.isRound, g.currentRound.holeDone {
+            if g.holeDone {
+                if !g.isFinished { nextRoundHole() }
+            } else {
+                nextTurn()
+            }
             return
         }
         showCurrent()
@@ -330,26 +340,33 @@ final class PlayController: ObservableObject {
         if modeChoice.isRound {
             guard var r = round else { return }
             if r.holeDone {
-                rejection = r.isFinished ? "Round over. Press Return for a new course." : "Hole done. Press Return for the next hole."
+                if let n = group?.next {
+                    rejection = "Put the ball down again for \(seatName(n))'s putt (or press Return)."
+                } else {
+                    rejection = group?.isFinished == true ? "Round over. Press Return for a new course." : "Hole done. Press Return for the next hole."
+                }
                 return
             }
             let aimOffset = r.aimOffsetM
             let green = r.green
             let hole = r.holeIndex + 1
             guard let p = r.play(m) else { return }
-            tvLog("putt on hole \(hole): \(p.roll.outcome) · hole done \(r.holeDone)")
+            turnNote = nil
+            tvLog("putt on hole \(hole) by \(roundPlayerName): \(p.roll.outcome) · hole done \(r.holeDone)")
             round = r
-            saveRoundRecord(r)
-            let headline = greenResultText(p)
+            saveRoundRecords()
+            var headline = greenResultText(p)
+            if r.holeDone, let n = group?.next { headline += " · \(seatName(n)) next" }
             rolling = true
             resetPending = true
             lastGreenPutt = nil
-            store.add(PuttRecord(green: p, hole: hole, green: green, aimOffsetM: aimOffset))
-            saveNote = store.lastError
+            let log = roundLogStore
+            log?.add(PuttRecord(green: p, hole: hole, green: green, aimOffsetM: aimOffset))
+            saveNote = log?.lastError
             if r.isFinished {
                 let s = RoundSummary(round: r)
                 summary = s
-                store.saveSummary(s, course: r.course.name)
+                log?.saveSummary(s, course: r.course.name)
             }
             SoundBoard.shared.roll(p.roll)
             rend.play(p.roll) { [weak self] in
@@ -358,7 +375,7 @@ final class PlayController: ObservableObject {
                 self.tvLog("roll finished")
                 self.lastGreenPutt = p
                 self.lastGreenHeadline = headline
-                if self.round?.holeDone == true {
+                if self.group?.holeDone == true {
                     self.scorecardOpen = true
                     self.statsTab = false
                 }
@@ -413,9 +430,10 @@ final class PlayController: ObservableObject {
         }
         if modeChoice.isRound {
             if selecting { startRound(); return }
-            guard let r = round else { enterCourseSelect(); return }
-            if r.isFinished { enterCourseSelect(); return }
-            if r.holeDone { nextRoundHole(); return }
+            guard let g = group else { enterCourseSelect(); return }
+            if g.isFinished { enterCourseSelect(); return }
+            if g.holeDone { nextRoundHole(); return }
+            if g.currentRound.holeDone { nextTurn(); return }
             if resetPending { showCurrent() }
             return
         }
@@ -427,8 +445,25 @@ final class PlayController: ObservableObject {
 
     /// Round: give up on this hole (scored as a pick-up) and go on.
     func pickUp() {
-        guard modeChoice.isRound, !rolling, preparing == nil, let r = round, !r.holeDone else { return }
-        nextRoundHole()
+        guard modeChoice.isRound, !rolling, preparing == nil, var g = group, !g.currentRound.holeDone else { return }
+        if g.playerCount == 1 { nextRoundHole(); return }
+        // With others still to putt, only this player's hole ends.
+        var r = g.currentRound
+        r.pickUp()
+        g.currentRound = r
+        group = g
+        saveRoundRecords()
+        tvLog("\(roundPlayerName) picked up on hole \(r.holeIndex + 1)")
+        lastGreenPutt = nil
+        if g.holeDone {
+            lastGreenHeadline = "Picked up"
+            scorecardOpen = true
+            statsTab = false
+            showCurrent()
+            resetPending = true
+        } else {
+            nextTurn()
+        }
     }
 
     func changeTarget(byFt d: Double) {
@@ -535,7 +570,7 @@ final class PlayController: ObservableObject {
 
     /// Everything a putt changes, as it was just before the last one.
     private struct MulliganSnapshot {
-        var round: Round?
+        var group: RoundGroup?
         var summary: RoundSummary?
         var drill: DistanceDrill
         var stats: DrillStats?
@@ -546,7 +581,7 @@ final class PlayController: ObservableObject {
         var quiz: ReadQuiz
         var readAnswer: ReadQuiz.Answer?
         var game: GameState?
-        var store: SessionStore
+        var store: SessionStore?
         var puttsSaved: Int
         var readsSaved: Int
     }
@@ -555,11 +590,12 @@ final class PlayController: ObservableObject {
     private(set) var puttsPlayed = 0
 
     private func takeMulliganSnapshot() {
-        mulliganSnapshot = MulliganSnapshot(round: round, summary: summary, drill: drill, stats: stats,
+        let st: SessionStore? = modeChoice.isRound && game == nil ? roundLogStore : store
+        mulliganSnapshot = MulliganSnapshot(group: group, summary: summary, drill: drill, stats: stats,
                                             climbCleared: climbCleared, lastPutt: lastPutt, lastGreenPutt: lastGreenPutt,
                                             lastGreenHeadline: lastGreenHeadline, quiz: quiz, readAnswer: readAnswer,
-                                            game: game, store: store, puttsSaved: store.records.count,
-                                            readsSaved: store.reads.count)
+                                            game: game, store: st, puttsSaved: st?.records.count ?? 0,
+                                            readsSaved: st?.reads.count ?? 0)
         puttsPlayed += 1
     }
 
@@ -576,9 +612,11 @@ final class PlayController: ObservableObject {
             return false
         }
         mulliganSnapshot = nil
-        s.store.markMulligan(puttsFrom: s.puttsSaved, readsFrom: s.readsSaved)
-        saveNote = s.store.lastError
-        round = s.round
+        s.store?.markMulligan(puttsFrom: s.puttsSaved, readsFrom: s.readsSaved)
+        saveNote = s.store?.lastError
+        let turnBefore = group?.current
+        group = s.group
+        turnNote = nil
         summary = s.summary
         drill = s.drill
         stats = s.stats
@@ -589,7 +627,10 @@ final class PlayController: ObservableObject {
         quiz = s.quiz
         readAnswer = s.readAnswer
         if let g = s.game { restoreGame(g) } else if game != nil { game = nil }
-        if let r = round, roundPlayerID != nil { saveRoundRecord(r) }
+        if group != nil {
+            saveRoundRecords()
+            if group?.current != turnBefore { applyPutter() }
+        }
         scorecardOpen = false
         numbersOpen = false
         resetPending = false
@@ -608,8 +649,9 @@ final class PlayController: ObservableObject {
         lastGreenHeadline = ""
         rejection = nil
         climbCleared = nil
-        round = nil
-        roundPlayerID = nil
+        group = nil
+        roundSeats = []
+        turnNote = nil
         summary = nil
         scorecardOpen = false
         statsTab = false
@@ -639,10 +681,11 @@ final class PlayController: ObservableObject {
         case .random:
             drill.mode = .random(minM: Units.meters(fromFeet: 5), maxM: Units.meters(fromFeet: 25))
         case .round:
-            if round == nil { enterCourseSelect(); return }
+            if round == nil { enterCourseSelect(); applyPutter(); return }
         case .read:
             if readPutt == nil { nextReadPutt(); return }
         }
+        applyPutter()
         if !rolling { showCurrent() }
     }
 
@@ -657,10 +700,14 @@ final class PlayController: ObservableObject {
         statsTab = false
         numbersOpen = false
         holeDistancesM = []
-        round = nil
+        group = nil
+        roundSeats = []
+        turnNote = nil
         summary = nil
         lastGreenPutt = nil
         rejection = nil
+        fixLineup()
+        applyPutter()
         selecting = true
         previewHole = 0
         loadSavedCoursesIfNeeded()
@@ -706,10 +753,12 @@ final class PlayController: ObservableObject {
     /// What course select shows, or nil when it isn't up.
     var courseSelect: CourseSelectModel? {
         guard selecting, modeChoice.isRound else { return nil }
-        return CourseSelectModel.make(course: selectedCourse, names: Self.courses.map(\.name), index: courseIndex,
-                                      hole: previewHole, stimpFt: stimpFt, gimmeFt: gimmeFt,
-                                      ballPoint: selectMarkers?.ball, cupPoint: selectMarkers?.cup,
-                                      loading: loadingCourses || preparing != nil)
+        var m = CourseSelectModel.make(course: selectedCourse, names: Self.courses.map(\.name), index: courseIndex,
+                                       hole: previewHole, stimpFt: stimpFt, gimmeFt: gimmeFt,
+                                       ballPoint: selectMarkers?.ball, cupPoint: selectMarkers?.cup,
+                                       loading: loadingCourses || preparing != nil)
+        m.players = lineupNames
+        return m
     }
 
     func startRound() {
@@ -718,12 +767,15 @@ final class PlayController: ObservableObject {
         let gimme = Units.meters(fromFeet: gimmeFt)
         let saved = courseIndex < Self.courses.count ? Self.courses[courseIndex] : nil
         let preloaded = selectedCourse
+        fixLineup()
+        let players = lineupPlayers
+        let playerCount = players.count
         preparing = saved.map { "Loading \($0.name)…" } ?? "Building 18 greens…"
         let seed = UInt64(Date().timeIntervalSince1970 * 1000) & 0xFFFF_FFFF
         lastGreenPutt = nil
         summary = nil
         Task { [weak self] in
-            let built: (Round, [Double])? = await Task.detached(priority: .userInitiated) { () -> (Round, [Double])? in
+            let built: (RoundGroup, [Double])? = await Task.detached(priority: .userInitiated) { () -> (RoundGroup, [Double])? in
                 var course: Course
                 if let preloaded {
                     course = preloaded
@@ -734,9 +786,7 @@ final class PlayController: ObservableObject {
                     course = Course.generated(seed: seed)
                 }
                 course.stimpFt = stimp
-                var round = Round(course: course)
-                round.gimmeM = gimme
-                return (round, course.firstPuttDistancesM())
+                return (RoundGroup(course: course, players: playerCount, gimmeM: gimme), course.firstPuttDistancesM())
             }.value
             guard let self else { return }
             self.preparing = nil
@@ -747,18 +797,12 @@ final class PlayController: ObservableObject {
             self.selecting = false
             self.selectMarkers = nil
             self.holeDistancesM = distances
-            self.round = r
-            self.roundRecordID = UUID()
-            self.roundStartedAt = Date()
-            self.roundPlayerID = self.roster.currentID
-            self.roundStore = self.store
-            self.roundPuttsFrom = self.store.records.count
-            self.showCurrent()
+            self.beginRound(r, players: players)
         }
     }
 
     private func nextRoundHole() {
-        guard let r0 = round, preparing == nil else { return }
+        guard let g0 = group, preparing == nil else { return }
         // The scorecard and the finished hole's result banner fade out together as the next
         // green comes in (build 59 left "Double bogey" up over the next hole).
         withAnimation(.easeOut(duration: 0.6)) {
@@ -767,13 +811,16 @@ final class PlayController: ObservableObject {
         }
         statsTab = false
         preparing = "Next green…"
-        tvLog("next green: hole \(r0.holeIndex + 2)")
+        tvLog("next green: hole \(g0.holeIndex + 2)")
         Task { [weak self] in
-            let r = await Task.detached(priority: .userInitiated) { var r = r0; r.nextHole(); return r }.value
+            let g = await Task.detached(priority: .userInitiated) { var g = g0; g.nextHole(); return g }.value
             guard let self else { return }
-            self.round = r
-            if !r0.holeDone { self.saveRoundRecord(r) }  // picked up: the hole is scored now
+            self.group = g
+            if !g0.holeDone { self.saveRoundRecords() }  // picked up: the hole is scored now
             self.preparing = nil
+            self.lastGreenPutt = nil
+            self.applyPutter()
+            self.turnNote = g.playerCount > 1 ? "\(self.roundPlayerName), you're first on hole \(g.holeIndex + 1)" : nil
             self.showCurrent()
         }
     }
@@ -950,8 +997,8 @@ final class PlayController: ObservableObject {
     private func tick() {
         guard isOpen, resetPending, !rolling, preparing == nil, trackerState == .ready, quitConfirm == nil,
               playerEdit == nil, !menuOpen, !profileOpen, !selecting, game == nil, modeChoice.isRound,
-              let r = round, r.holeDone, !r.isFinished else { return }
-        tvLog("tick: hole \(r.holeIndex + 1) done and a ball is ready: next hole")
+              let g = group, g.currentRound.holeDone, !g.isFinished else { return }
+        tvLog("tick: hole \(g.holeIndex + 1) done for \(roundPlayerName) and a ball is ready: next putt")
         nextPuttIfPending()
     }
 
@@ -1003,17 +1050,17 @@ final class PlayController: ObservableObject {
     /// The round goes as if never played: its round file and its putts are deleted.
     func quitRound() {
         guard round != nil, !rolling else { return }
-        if let pid = roundPlayerID {
-            PlayerStore.deleteRound(id: roundRecordID, player: pid)
-            profileData[pid] = nil
+        for seat in roundSeats where seat.player.id != GameSetup.guestID {
+            PlayerStore.deleteRound(id: seat.recordID, player: seat.player.id)
+            profileData[seat.player.id] = nil
+            if let st = seat.store {
+                st.removeRecords(from: seat.puttsFrom)
+                if let e = st.lastError { saveNote = e }
+            }
         }
-        if let st = roundStore {
-            st.removeRecords(from: roundPuttsFrom)
-            saveNote = st.lastError
-        }
-        round = nil
-        roundPlayerID = nil
-        roundStore = nil
+        group = nil
+        roundSeats = []
+        turnNote = nil
         summary = nil
         scorecardOpen = false
         statsTab = false
@@ -1077,7 +1124,7 @@ final class PlayController: ObservableObject {
         case .stats:
             openProfiles()
         case .play:
-            if modeChoice != .round { modeChoice = .round } else if round == nil || round?.isFinished == true { enterCourseSelect() } else { showCurrent() }
+            if modeChoice != .round { modeChoice = .round } else if group == nil || group?.isFinished == true { enterCourseSelect() } else { showCurrent() }
         case .practice:
             if modeChoice.isGreen { modeChoice = .fixed } else { showCurrent() }
         case .read:
@@ -1109,7 +1156,6 @@ final class PlayController: ObservableObject {
 
     /// Strokes gained, 3-putts, make % by distance over the holes finished so far.
     var liveSummary: RoundSummary? {
-        if let s = summary { return s }
         guard let r = round, !r.scorecard.isEmpty else { return nil }
         return RoundSummary(round: r)
     }
@@ -1194,8 +1240,9 @@ final class PlayController: ObservableObject {
         if let p = preparing { return p }
         if rolling { return "Rolling…" }
         if modeChoice == .read, readAnswer != nil { return "Return = next read" }
-        if modeChoice.isRound, let r = round, r.holeDone {
-            return r.isFinished ? "Round over · Return = new course" : "Put a ball down for the next hole"
+        if modeChoice.isRound, let g = group, g.currentRound.holeDone {
+            if let n = g.next { return "Put a ball down for \(seatName(n))" }
+            return g.isFinished ? "Round over · Return = new course" : "Put a ball down for the next hole"
         }
         switch trackerState {
         case nil, .learning?: return "Learning the mat…"

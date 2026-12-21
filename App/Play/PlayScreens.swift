@@ -24,17 +24,19 @@ extension PlayController {
     var roundHUD: RoundHUDModel? {
         guard modeChoice.isRound, !selecting, !menuOpen, !profileOpen, let r = round else { return nil }
         var m = RoundHUDModel.make(round: r, map: slopeMap, image: slopeImage, pinPoint: pinPoint, rolling: rolling,
-                                   lastHeadline: lastGreenHeadline, showHeadline: lastGreenPutt != nil && !lastGreenHeadline.isEmpty && !rolling && !r.holeDone,
+                                   lastHeadline: lastGreenHeadline,
+                                   showHeadline: lastGreenPutt != nil && !lastGreenHeadline.isEmpty && !rolling
+                                       && (!r.holeDone || group?.holeDone == false),
                                    status: statusText, statusColor: statusColor, notice: rejection ?? preparing,
                                    gridOn: gridVisible, soundOn: soundOn)
         m.playerName = roundPlayerName
+        m.standings = standingsText
+        if let t = turnNote, !m.showHeadline, m.notice == nil, !rolling {
+            m.lastHeadline = t
+            m.lastColor = CourseSelectView.lime
+            m.showHeadline = true
+        }
         return m
-    }
-
-    /// The player the round belongs to (it stays his if someone else is picked mid-round).
-    var roundPlayerName: String {
-        let id = roundPlayerID ?? roster.currentID
-        return roster.players.first { $0.id == id }?.name ?? roster.current.name
     }
 
     var roundHUDActions: RoundHUDActions {
@@ -59,12 +61,16 @@ extension PlayController {
     var scorecardScreen: ScorecardScreen? {
         guard modeChoice.isRound, scorecardOpen, !rolling, !menuOpen, !profileOpen, !selecting, let r = round,
               let card = scorecardModel else { return nil }
-        return ScorecardScreen(card: card, courseName: r.course.name, stimpFt: r.green.stimpFt,
-                               gimmeFt: Units.feet(fromMeters: r.gimmeM), maxStrokes: r.maxStrokes,
-                               finished: r.isFinished, holeDone: r.holeDone,
-                               headline: r.holeDone ? lastGreenHeadline : "",
-                               headlineColor: lastGreenPutt.map(Self.greenResultColor) ?? .white,
-                               summary: liveSummary, statsTab: statsTab, playerName: roundPlayerName)
+        let g = group
+        var s = ScorecardScreen(card: card, courseName: r.course.name, stimpFt: r.green.stimpFt,
+                                gimmeFt: Units.feet(fromMeters: r.gimmeM), maxStrokes: r.maxStrokes,
+                                finished: g?.isFinished ?? r.isFinished, holeDone: g?.holeDone ?? r.holeDone,
+                                headline: r.holeDone ? lastGreenHeadline : "",
+                                headlineColor: lastGreenPutt.map(Self.greenResultColor) ?? .white,
+                                summary: liveSummary, statsTab: statsTab, playerName: roundPlayerName)
+        s.players = groupCards.map { ScorecardScreen.PlayerCard(name: $0.name, card: $0.card) }
+        s.upIndex = g?.current ?? 0
+        return s
     }
 
     var scorecardActions: ScorecardActions {
@@ -100,7 +106,8 @@ extension PlayController {
                             stimp: { [weak self] d in
                                 guard let self else { return }
                                 self.setStimp(self.stimpFt + d)
-                            })
+                            },
+                            seat: { [weak self] i in self?.cycleSeat(i) })
     }
 }
 

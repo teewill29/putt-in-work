@@ -36,6 +36,8 @@ struct RoundHUDModel {
     var soundOn: Bool
     /// Who's putting, for the hole badge: "Player 1 (+3)".
     var playerName = ""
+    /// Everyone's score with more than one player: "Tyler −1 · Ryan +2" (build 84).
+    var standings: String?
 }
 
 /// Taps on the in-play screen; nil = inert (snapshot).
@@ -77,6 +79,17 @@ struct RoundHUD: View {
                 .padding(.vertical, 38 * k)
                 VStack(alignment: .trailing, spacing: 14 * k) {
                     holeBadge(k)
+                    if let st = m.standings {
+                        Text(st)
+                            .font(TVFont.make(22 * k, .bold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                            .padding(.horizontal, 16 * k)
+                            .padding(.vertical, 9 * k)
+                            .frame(maxWidth: 432 * k, alignment: .trailing)
+                            .background(Self.glass(10 * k))
+                            .tvTap(act { $0.scorecard() })
+                    }
                     nowTiles(k)
                     Spacer()
                     miniMap(k)

@@ -482,6 +482,9 @@ final class PuttTestController {
         case 46:  // M: sound on/off
             guard play.isOpen else { return false }
             play.soundOn.toggle()
+        case 18, 19, 20, 21:  // 1–4 on course select: who's in that seat
+            guard play.isOpen, play.selecting, !play.menuOpen else { return false }
+            play.cycleSeat([18: 0, 19: 1, 20: 2, 21: 3][Int(e.keyCode)] ?? 0)
         case 36, 76, 121, 49:  // Return, Enter, Page Down, Space: next hole
             guard play.isOpen else { return false }
             play.skip()

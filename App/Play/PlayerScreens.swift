@@ -78,13 +78,17 @@ struct PlayerEdit {
 extension PlayController {
     // MARK: Saving
 
-    /// The round as it stands, saved for the player who started it.
-    func saveRoundRecord(_ r: Round) {
-        guard let player = roundPlayerID else { return }
-        let rec = RoundRecord(round: r, distancesM: holeDistancesM, id: roundRecordID, playerID: player,
-                              startedAt: roundStartedAt)
-        playerNote = PlayerStore.saveRound(rec)
-        profileData[player] = nil  // read again next time the stats screen opens
+    /// The round as it stands, saved for each of its players (guests aren't saved).
+    func saveRoundRecords() {
+        guard let g = group else { return }
+        var note: String?
+        for (i, seat) in roundSeats.enumerated() where i < g.rounds.count && seat.player.id != GameSetup.guestID {
+            let rec = RoundRecord(round: g.rounds[i], distancesM: holeDistancesM, id: seat.recordID, playerID: seat.player.id,
+                                  startedAt: roundStartedAt)
+            if let e = PlayerStore.saveRound(rec) { note = e }
+            profileData[seat.player.id] = nil  // read again next time the stats screen opens
+        }
+        playerNote = note
     }
 
     // MARK: Managing players (Mac panel)
@@ -137,7 +141,7 @@ extension PlayController {
         r.select(id)
         let note = commit(r)
         guard !same else { return note }
-        if let rd = round, roundPlayerID != nil { saveRoundRecord(rd) }
+        if group != nil { saveRoundRecords() }
         newPlayerSession()
         return note
     }
