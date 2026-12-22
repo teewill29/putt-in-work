@@ -1,18 +1,19 @@
 import Foundation
 
 /// 18 holes for one to four players on the same course (owner, Dec 21 2026). Each player has his
-/// own `Round` (ball, strokes, putts); on each hole they putt out one after another, so the TV
-/// only ever shows the ball of the player who's up. The best score on the last hole goes first on
-/// the next (honors); a tie keeps the order it had.
+/// own `Round` (ball, strokes, putts). On each hole everyone first putts from the start in the
+/// order of honors: the lowest score on the last hole goes first, like the tee box, and a tie
+/// keeps the order they had (the previous honors-holder stays ahead). After that the ball farthest
+/// from the cup is played next, whoever's it is, until everyone has holed out or picked up.
 public struct RoundGroup: Sendable {
     public static let maxPlayers = 4
 
     /// One round per player, in the order they were picked.
     public private(set) var rounds: [Round]
-    /// Who plays this hole, first to last (indices into `rounds`).
+    /// Honors for this hole: who putts first from the start, first to last (indices into `rounds`).
     public private(set) var order: [Int]
-    /// Position in `order` of the player who's up.
-    public private(set) var turn = 0
+    /// The player who's up (index into `rounds`).
+    public private(set) var current: Int
 
     public init(course: Course, players: Int, gimmeM: Double = 0) {
         let n = min(Self.maxPlayers, max(1, players))
@@ -20,12 +21,10 @@ public struct RoundGroup: Sendable {
         r.gimmeM = gimmeM
         rounds = Array(repeating: r, count: n)
         order = Array(0..<n)
+        current = 0
     }
 
     public var playerCount: Int { rounds.count }
-    /// The player who's up (index into `rounds`).
-    public var current: Int { order[turn] }
-
     /// The round of the player who's up.
     public var currentRound: Round {
         get { rounds[current] }
@@ -39,22 +38,26 @@ public struct RoundGroup: Sendable {
     public var holeDone: Bool { rounds.allSatisfy(\.holeDone) }
     public var isFinished: Bool { rounds.allSatisfy(\.isFinished) }
 
-    /// Players still to finish this hole after the one who's up, in playing order.
-    public var waiting: [Int] { order.dropFirst(turn + 1).filter { !rounds[$0].holeDone } }
-
-    /// The player after this one, once his hole is done (nil when the hole is over for everyone).
-    public var next: Int? { currentRound.holeDone ? order.first { !rounds[$0].holeDone } : nil }
+    /// Who should putt now: anyone yet to hit his first putt on this hole, in honors order; then
+    /// the ball farthest from the cup (a tie goes to the one earlier in honors). Nil when everyone
+    /// has finished the hole. It can be the player who just putted, if he's still away.
+    public var nextUp: Int? {
+        let open = order.filter { !rounds[$0].holeDone }
+        if let first = open.first(where: { (rounds[$0].strokes.last ?? 0) == 0 }) { return first }
+        var best: Int?
+        for i in open where best.map({ rounds[i].distanceToCupM > rounds[$0].distanceToCupM + 1e-9 }) ?? true { best = i }
+        return best
+    }
 
     public mutating func setGimme(_ m: Double) {
         for i in rounds.indices { rounds[i].gimmeM = m }
     }
 
-    /// Hands the green to the next player once the one who's up has finished the hole. False
-    /// when there's no one left on this hole (or the one who's up hasn't finished).
+    /// Gives the green to whoever should putt now (`nextUp`). True when that's someone else.
     @discardableResult
-    public mutating func nextTurn() -> Bool {
-        guard currentRound.holeDone, let n = next, let t = order.firstIndex(of: n) else { return false }
-        turn = t
+    public mutating func advance() -> Bool {
+        guard let n = nextUp, n != current else { return false }
+        current = n
         return true
     }
 
@@ -70,7 +73,14 @@ public struct RoundGroup: Sendable {
         }.map(\.element)
         for i in rounds.indices { rounds[i].nextHole() }
         order = newOrder
-        turn = 0
+        current = newOrder[0]
+    }
+
+    /// Where the other players' balls lie on this hole (marked while someone else putts): those
+    /// who have putted and not finished, not the player who's up.
+    public var otherBalls: [(player: Int, at: Vec2)] {
+        rounds.indices.filter { $0 != current && !rounds[$0].holeDone && (rounds[$0].strokes.last ?? 0) > 0 }
+            .map { ($0, rounds[$0].ball) }
     }
 
     /// Each player's score to par over his finished holes and how many he's played, in seat order.

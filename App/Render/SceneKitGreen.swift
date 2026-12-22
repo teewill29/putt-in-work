@@ -125,6 +125,11 @@ final class SceneKitGreen: GreenRenderer {
                 n.position = pos(c, 0.003)
                 n.renderingOrder = 3
                 root.addChildNode(n)
+            case .ball(let c):
+                let n = SCNNode(geometry: ballSpin.geometry?.copy() as? SCNGeometry)
+                n.castsShadow = true
+                n.position = pos(c, Ball.radiusM)
+                root.addChildNode(n)
             }
         }
         scene.rootNode.addChildNode(root)

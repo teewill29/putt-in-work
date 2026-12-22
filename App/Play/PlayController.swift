@@ -305,13 +305,13 @@ final class PlayController: ObservableObject {
             return
         }
         if game != nil { showCurrent(); return }
-        if let g = group, modeChoice.isRound, g.currentRound.holeDone {
+        if let g = group, modeChoice.isRound {
             if g.holeDone {
                 if !g.isFinished { nextRoundHole() }
-            } else {
-                nextTurn()
+                return
             }
-            return
+            // Away putts next: the turn passes unless the one who just putted is still farthest.
+            if let n = g.nextUp, n != g.current { nextTurn(); return }
         }
         showCurrent()
     }
@@ -339,9 +339,13 @@ final class PlayController: ObservableObject {
         SoundBoard.shared.strike(speedMps: m.speedMps)
         if modeChoice.isRound {
             guard var r = round else { return }
+            if let g = group, resetPending, let n = g.nextUp, n != g.current {
+                rejection = "Put the ball down again for \(seatName(n))'s putt (or press Return)."
+                return
+            }
             if r.holeDone {
-                if let n = group?.next {
-                    rejection = "Put the ball down again for \(seatName(n))'s putt (or press Return)."
+                if group?.nextUp != nil {
+                    rejection = "Put the ball down again for the next putt (or press Return)."
                 } else {
                     rejection = group?.isFinished == true ? "Round over. Press Return for a new course." : "Hole done. Press Return for the next hole."
                 }
@@ -355,8 +359,7 @@ final class PlayController: ObservableObject {
             tvLog("putt on hole \(hole) by \(roundPlayerName): \(p.roll.outcome) · hole done \(r.holeDone)")
             round = r
             saveRoundRecords()
-            let nextUp: String = r.holeDone ? (group?.next).map { " · \(seatName($0)) next" } ?? "" : ""
-            let headline = greenResultText(p) + nextUp
+            let headline = greenResultText(p) + groupNextText
             rolling = true
             resetPending = true
             lastGreenPutt = nil
@@ -433,7 +436,7 @@ final class PlayController: ObservableObject {
             guard let g = group else { enterCourseSelect(); return }
             if g.isFinished { enterCourseSelect(); return }
             if g.holeDone { nextRoundHole(); return }
-            if g.currentRound.holeDone { nextTurn(); return }
+            if let n = g.nextUp, n != g.current { nextTurn(); return }
             if resetPending { showCurrent() }
             return
         }
@@ -959,6 +962,8 @@ final class PlayController: ObservableObject {
             guard let r = round else { return }
             rend.zoneRadiusM = r.gimmeM > 0 ? r.gimmeM : nil
             rend.load(green: r.green, id: "course-\(r.course.name)-\(r.course.seed)-\(r.holeIndex)")
+            // The others' balls where they lie (group rounds).
+            rend.setMarkings((group?.otherBalls ?? []).map { .ball(center: $0.at) })
             rend.place(ball: r.ball, cup: r.cup, aim: r.aimPoint)
             updateAimMarker()
             let map = SlopeMap.make(green: r.green, ball: r.ball, cup: r.cup)
@@ -1240,9 +1245,11 @@ final class PlayController: ObservableObject {
         if let p = preparing { return p }
         if rolling { return "Rolling…" }
         if modeChoice == .read, readAnswer != nil { return "Return = next read" }
-        if modeChoice.isRound, let g = group, g.currentRound.holeDone {
-            if let n = g.next { return "Put a ball down for \(seatName(n))" }
-            return g.isFinished ? "Round over · Return = new course" : "Put a ball down for the next hole"
+        if modeChoice.isRound, let g = group {
+            if g.holeDone {
+                return g.isFinished ? "Round over · Return = new course" : "Put a ball down for the next hole"
+            }
+            if resetPending, let n = g.nextUp, n != g.current { return "Put a ball down for \(seatName(n))" }
         }
         switch trackerState {
         case nil, .learning?: return "Learning the mat…"

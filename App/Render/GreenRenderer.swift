@@ -46,4 +46,6 @@ enum GreenMarking {
     /// A picture painted flat on the turf, top edge away from the golfer (+x): the dartboard, the
     /// tic-tac-toe grid. `sizeM.width` is across (left–right), `height` along the line. Flat greens only.
     case decal(image: CGImage, center: Vec2, sizeM: CGSize)
+    /// Another player's ball at rest (18 holes with a group), same look as the ball in play.
+    case ball(center: Vec2)
 }

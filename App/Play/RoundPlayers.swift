@@ -12,7 +12,8 @@ struct RoundSeat {
 }
 
 /// 18 holes with more than one player (owner, Dec 21 2026): up to four, picked on course select,
-/// each putting out in turn with his own putter, card and saved round.
+/// each with his own putter, card and saved round. Everyone putts first from the start in honors
+/// order, then the ball farthest from the cup goes (owner, Dec 22 2026).
 extension PlayController {
     // MARK: Who's up
 
@@ -73,16 +74,25 @@ extension PlayController {
         showCurrent()
     }
 
-    /// The player who's up has finished the hole: the next one steps up with his ball at the start.
+    /// After a putt in a group: " · Ryan away" when someone else putts next, " · still away" when
+    /// the same player does, "" otherwise.
+    var groupNextText: String {
+        guard let g = group, g.playerCount > 1, let n = g.nextUp else { return "" }
+        return n == g.current ? " · still away" : " · \(seatName(n)) " + ((g.rounds[n].strokes.last ?? 0) == 0 ? "up" : "away")
+    }
+
+    /// The green goes to whoever putts next: the next in honors for his first putt, then the ball
+    /// farthest from the cup. His ball is where it lies; the others' stay marked on the green.
     func nextTurn() {
-        guard var g = group, g.nextTurn() else { return }
+        guard var g = group, g.advance() else { return }
         group = g
         lastGreenPutt = nil
         lastGreenHeadline = ""
         numbersOpen = false
         applyPutter()
         tvLog("next up on hole \(g.holeIndex + 1): \(roundPlayerName)")
-        turnNote = "\(roundPlayerName), you're up"
+        let first = (g.currentRound.strokes.last ?? 0) == 0
+        turnNote = "\(roundPlayerName), " + (first ? "you're up" : "you're away")
         showCurrent()
     }
 
