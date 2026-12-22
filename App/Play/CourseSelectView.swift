@@ -101,13 +101,22 @@ struct CourseSelectView: View {
                 VStack(alignment: .leading, spacing: 22 * k) {
                     header(k)
                     conditions(k)
-                    playersCard(k)
                     tipCard(k)
                     Spacer()
                 }
                 .frame(width: 560 * k, alignment: .leading)
                 .padding(.leading, 48 * k)
                 .padding(.top, 44 * k)
+                // Who's playing (build 84): bottom right, above Start round.
+                VStack {
+                    Spacer()
+                    HStack {
+                        Spacer()
+                        playersCard(k).frame(width: 560 * k)
+                    }
+                    .padding(.trailing, 48 * k)
+                    .padding(.bottom, 170 * k)
+                }
                 VStack {
                     Spacer()
                     HStack(alignment: .center) {
@@ -161,9 +170,10 @@ struct CourseSelectView: View {
                 roundButton("plus", k).tvTap(act { $0.stimp(0.5) })
                 Text("on the stimpmeter").font(TVFont.make(26 * k, .medium)).opacity(0.8)
             }
-            // Build 84: the longest-putt and par cards made room for the players (par is in the header).
-            Text("Longest first putt " + (model.longestM.map(PlayController.distanceText) ?? "—"))
-                .font(TVFont.make(22 * k, .medium)).opacity(0.75)
+            HStack(spacing: 14 * k) {
+                miniCard(model.longestM.map(PlayController.distanceText) ?? "—", "Longest first putt", k)
+                miniCard(model.parTotal.map { "\($0)" } ?? "—", "Par for 18", k)
+            }
         }
         .padding(26 * k)
         .background(glass(22 * k))
