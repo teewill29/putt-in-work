@@ -177,7 +177,7 @@ struct ExportView: View {
         GeometryReader { geo in
             let k: CGFloat = max(0.45, geo.size.height / 1080)
             ZStack {
-                Color.black.opacity(0.6)
+                Color.black.opacity(0.75)
                 VStack(alignment: .leading, spacing: 22 * k) {
                     Text("Export to CSV").font(TVFont.make(60 * k, .heavy))
                     Text(m.player + "'s putts, every number the Stats screen uses, one line a putt")
@@ -196,8 +196,8 @@ struct ExportView: View {
                         .font(TVFont.make(22 * k, .medium)).opacity(0.6)
                 }
                 .padding(.horizontal, 60 * k).padding(.vertical, 46 * k)
-                .frame(width: 1100 * k, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 28 * k).fill(Color.black.opacity(0.85)))
+                .frame(width: 1400 * k, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 28 * k).fill(Color(white: 0.06).opacity(0.97)))
                 .overlay(RoundedRectangle(cornerRadius: 28 * k).stroke(Color.white.opacity(0.16), lineWidth: 1.5 * k))
             }
             .foregroundColor(.white)
