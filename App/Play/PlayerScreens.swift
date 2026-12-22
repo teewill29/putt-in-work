@@ -52,6 +52,7 @@ struct ProfileActions {
     var addPutter: (Int) -> Void = { _ in }
     var renamePutter: (Int) -> Void = { _ in }
     var checkPutter: (Int) -> Void = { _ in }
+    var export: () -> Void = {}
 }
 
 /// Adding, renaming or removing a player on the TV (owner, build 79: set up players in the app,
@@ -226,6 +227,7 @@ extension PlayController {
 
     func closeProfiles() {
         playerEdit = nil
+        exportPicker = nil
         profileOpen = false
         openMenu()
     }
@@ -295,6 +297,7 @@ extension PlayController {
                        cyclePutter: { [weak self] i in self?.cyclePutter(i) },
                        addPutter: { [weak self] i in self?.beginAddPutter(i) },
                        renamePutter: { [weak self] i in self?.beginRenamePutter(i) },
-                       checkPutter: { [weak self] i in self?.openPutterCheck(i) })
+                       checkPutter: { [weak self] i in self?.openPutterCheck(i) },
+                       export: { [weak self] in self?.openExport() })
     }
 }

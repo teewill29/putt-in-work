@@ -249,6 +249,14 @@ enum SnapshotRunner {
             }
             composite("screen-stats-progress", profile(false))
             composite("screen-stats-putting", profile(true))
+            composite("screen-stats-export", AnyView(ZStack {
+                profile(true)
+                ExportView(m: ExportScreenModel(player: "Player 1", kind: .round, allLine: "All putts · 412",
+                                                dayLine: "Dec 21, 2026 · 38 putts",
+                                                roundLine: "Texas Star · Dec 21, 7:40 PM · +2 thru 18 · 31 putts",
+                                                result: "Saved 31 putts to Downloads › Putt In Work › Player 1 Texas Star 2026-12-21 19.40.csv",
+                                                loading: false))
+            }))
         }
 
         // Games: the setup screen and each game part-way through.

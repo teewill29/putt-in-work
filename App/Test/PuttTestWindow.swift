@@ -428,6 +428,19 @@ final class PuttTestController {
             if play.mulligan() { session.markMulligan() }
             return true
         }
+        if play.isOpen, play.exportPicker != nil {
+            // The CSV export box on Stats: ↑/↓ choose, ←/→ date or round, Return save, Esc close.
+            switch Int(e.keyCode) {
+            case 53, 7: play.closeExport()
+            case 36, 76, 121: play.commitExport()
+            case 126, 116: play.exportMoveKind(by: -1)
+            case 125: play.exportMoveKind(by: 1)
+            case 123: play.exportStep(older: false)
+            case 124: play.exportStep(older: true)
+            default: break
+            }
+            return true
+        }
         if play.isOpen, play.quitConfirm != nil {
             // "Quit this round?": Return / Page Down quits, Esc / Page Up / B keeps playing.
             switch Int(e.keyCode) {
@@ -441,6 +454,9 @@ final class PuttTestController {
         case 35:  // P: the highlighted player's next putter (Stats screen)
             guard play.isOpen, play.profileOpen else { return false }
             play.cyclePutter(play.profileIndex)
+        case 7:  // X: export the highlighted player's putts to CSV (Stats screen)
+            guard play.isOpen, play.profileOpen else { return false }
+            play.openExport()
         case 8:  // C: putter check for the highlighted player's putter (Stats screen)
             guard play.isOpen, play.profileOpen else { return false }
             play.openPutterCheck(play.profileIndex)

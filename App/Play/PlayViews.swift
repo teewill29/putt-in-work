@@ -119,6 +119,7 @@ struct TVHUD: View {
             if let n = play.numbers { NumbersView(m: n, actions: play.numbersActions) }
             if let c = play.putterCheckScreen { PutterCheckView(m: c, play: play) }
             if play.playerEdit != nil { PlayerEditView(play: play) }
+            if let e = play.exportScreen { ExportView(m: e, play: play) }
             if let q = play.quitConfirm {
                 QuitConfirmView(kind: q, quit: { play.confirmQuit() }, keep: { play.cancelQuit() })
             }

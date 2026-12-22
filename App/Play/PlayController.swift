@@ -115,6 +115,8 @@ final class PlayController: ObservableObject {
     /// Quit asked, waiting for Return (quit, nothing saved) or Esc (keep playing).
     enum QuitKind { case round, game }
     @Published var quitConfirm: QuitKind?
+    /// The Stats screen's CSV export box (ExportScreens.swift).
+    @Published var exportPicker: ExportPicker?
     /// Adding / renaming / removing a player on the TV.
     @Published var playerEdit: PlayerEdit?
     /// Putters and who putts with which (build 82).

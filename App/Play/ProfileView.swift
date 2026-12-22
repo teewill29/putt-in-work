@@ -34,7 +34,7 @@ struct ProfileView: View {
                     }
                     .padding(.horizontal, 40 * k)
                     .padding(.top, 24 * k)
-                    Text("↑/↓ player · S = Progress / Putting · ←/→ filter · Return = play as · N = new player · E = rename · P = next putter · C = putter check · Esc = menu")
+                    Text("↑/↓ player · S = Progress / Putting · ←/→ filter · Return = play as · N = new player · E = rename · P = next putter · C = putter check · X = export CSV · Esc = menu")
                         .font(TVFont.make(20 * k, .medium))
                         .opacity(0.6)
                         .padding(.horizontal, 40 * k)
@@ -77,6 +77,12 @@ struct ProfileView: View {
                 .background(Capsule().fill(Color.white.opacity(m.putting ? 0.14 : 0.06)))
                 .opacity(m.putting ? 1 : 0.5)
                 .tvTap(act { $0.filter() })
+            Label("Export CSV", systemImage: "square.and.arrow.up")
+                .font(TVFont.make(22 * k, .semibold))
+                .padding(.horizontal, 22 * k)
+                .padding(.vertical, 12 * k)
+                .background(Capsule().fill(Color.white.opacity(0.14)))
+                .tvTap(act { $0.export() })
         }
         .padding(.horizontal, 40 * k)
         .padding(.top, 30 * k)
