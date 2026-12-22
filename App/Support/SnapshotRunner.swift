@@ -94,7 +94,7 @@ enum SnapshotRunner {
             for (hi, hole) in course.holes.enumerated() {
                 let g = course.green(for: hole)
                 let cup = g.cups[hole.cupIndex]
-                let tag = String(format: "c%d-%@-h%02d", ci + 1, entry.name.lowercased(), hi + 1)
+                let tag = String(format: "c%d-%@-h%02d", ci + 1, entry.name.lowercased().replacingOccurrences(of: " ", with: "-"), hi + 1)
                 r.zoneRadiusM = Units.meters(fromFeet: 2)
                 r.load(green: g, id: tag)
                 r.slopeGridVisible = true
@@ -126,14 +126,15 @@ enum SnapshotRunner {
                   let h = course.holes.first else { continue }
             let g = course.green(for: h)
             let cup = g.cups[h.cupIndex]
-            r.load(green: g, id: "select-\(ci)")
+            // The id the app uses on course select, so the course's own setting is behind it.
+            r.load(green: g, id: "course-\(course.name)-\(course.seed)-0")
             r.showOverview(ball: h.start, cup: cup)
             var model = CourseSelectModel.make(course: course, names: PlayController.courses.map(\.name), index: ci, hole: 0,
                                                stimpFt: 10, gimmeFt: 2,
                                                ballPoint: r.screenPoint(of: h.start, aspect: 16.0 / 9.0),
                                                cupPoint: r.screenPoint(of: cup, aspect: 16.0 / 9.0), loading: false)
             if ci == 0 { model.players = ["Player 1", "Player 2", "Guest 3", nil] }
-            composite("select-\(entry.name.lowercased())", AnyView(CourseSelectView(model: model)))
+            composite("select-" + entry.name.lowercased().replacingOccurrences(of: " ", with: "-"), AnyView(CourseSelectView(model: model)))
         }
 
         // Main menu, in-play screen, scorecard (mid-round, final, statistics) and numbers, over Ridge,

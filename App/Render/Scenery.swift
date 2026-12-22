@@ -100,7 +100,7 @@ enum Scenery {
     ]
 
     /// Ridge: open hills, Hollow: a field with a stand of trees, Meadow: overcast parkland, Sundown:
-    /// golden-hour bushveld; other
+    /// golden-hour bushveld, Texas Star: clear sky over painted trees; other
     /// generated courses by their seed; the practice green, games and menus: the park.
     static func lookIndex(forGreenID id: String, seed: UInt64?) -> Int {
         let l = id.lowercased()
@@ -108,6 +108,8 @@ enum Scenery {
         if l.contains("hollow") { return 4 }
         if l.contains("meadow") { return 7 }
         if l.contains("sundown") { return 8 }
+        // Texas Star (owner, Dec 22 2026): clear North Texas sky, warm haze, painted oaks and hills.
+        if l.contains("texas") { return 0 }
         if l.hasPrefix("course-") { return Int((seed ?? 0) % UInt64(looks.count)) }
         return 6
     }

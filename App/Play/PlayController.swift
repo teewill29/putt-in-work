@@ -159,7 +159,10 @@ final class PlayController: ObservableObject {
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
         return urls.map { u in
             let stem = u.deletingPathExtension().lastPathComponent
-            let name = stem.split(separator: "-", maxSplits: 1).last.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? stem
+            // "5-texas-star" -> "Texas Star": the number sorts, each word is capitalized.
+            let name = stem.split(separator: "-", maxSplits: 1).last.map { rest in
+                rest.split(separator: "-").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+            } ?? stem
             return (name, u)
         }
     }()

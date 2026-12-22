@@ -51,7 +51,7 @@ enum Flagstick {
     /// Which flag a green flies: fixed per course so a hole always looks the same.
     static func designIndex(forGreenID id: String, seed: UInt64?) -> Int {
         let l = id.lowercased()
-        if l.contains("ridge") || l.contains("meadow") { return 0 }
+        if l.contains("ridge") || l.contains("meadow") || l.contains("texas") { return 0 }
         if l.contains("hollow") || l.contains("sundown") { return 1 }
         if l.hasPrefix("course-") { return Int((seed ?? 0) % UInt64(designs.count)) }
         return 1

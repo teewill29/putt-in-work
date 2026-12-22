@@ -33,9 +33,16 @@ public struct Course: Equatable, Sendable, Codable {
     /// 18 generated greens; each first putt within `bandM` of the cup (default 8–70 ft).
     public static func generated(seed: UInt64, holes count: Int = 18, stimpFt: Double = 10,
                                  bandM: ClosedRange<Double> = Units.meters(fromFeet: 8)...Units.meters(fromFeet: 70)) -> Course {
+        planned(seed: seed, bandsM: Array(repeating: bandM, count: count), stimpFt: stimpFt)
+    }
+
+    /// A course with each hole's first putt in its own range (`bandsM[i]` for hole i + 1): a
+    /// course modelled on a real one's card (Texas Star: long putts on its par 3s, short on its par 5s).
+    /// A hole whose green has no start spot in its range is left out.
+    public static func planned(seed: UInt64, bandsM: [ClosedRange<Double>], stimpFt: Double = 10) -> Course {
         var rng = SplitMix64(seed: seed)
         var holes: [CourseHole] = []
-        for _ in 0..<count {
+        for bandM in bandsM {
             let gs = rng.next()
             let g = GreenGenerator.make(seed: gs, stimpFt: stimpFt)
             for _ in 0..<10 {

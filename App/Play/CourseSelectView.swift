@@ -345,7 +345,7 @@ struct CourseSelectView: View {
                 Text(i < model.courseNames.count ? model.courseNames[i] : "Random")
                     .font(TVFont.make(22 * k, selected ? .semibold : .medium))
                     .foregroundColor(selected ? .black : .white.opacity(0.75))
-                    .padding(.horizontal, 20 * k)
+                    .padding(.horizontal, 13 * k)
                     .padding(.vertical, 12 * k)
                     .background(Capsule().fill(selected ? Self.lime : Color.clear))
                     .tvTap(act { $0.pickCourse(i) })
